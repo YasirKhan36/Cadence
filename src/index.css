@@ -1,0 +1,29 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid #d1d5db;
+}
+
+button {
+  min-height: 44px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: white;
+  color: #111827;
+  font: inherit;
+  cursor: pointer;
+}
+
+button[aria-current="true"] {
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+
+button:focus-visible {
+  outline-offset: -3px;
+}
