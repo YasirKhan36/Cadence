@@ -1,7 +1,7 @@
 -- Cadence queries (MySQL 8+). Run schema.sql, then seed.sql, then this file.
 USE cadence;
 
--- Example filters use user 1, session 1, and November 2026. Adjust to match seed.sql.
+-- Example filters use user 1, session 2, and November 2026. Adjust to match seed.sql.
 -- Backend calls should use bound parameters and the signed-in user ID.
 
 -- 1.1: Register account.
@@ -251,31 +251,30 @@ SELECT
     wc.`Calendar_Color`
 FROM `WORKOUT_SESSION` AS s
 NATURAL JOIN `WORKOUT_CONTAINER` AS wc
-NATURAL JOIN `CONTAINS` AS c
+LEFT JOIN `CONTAINS` AS c ON c.`ContainerID` = s.`ContainerID`
 LEFT JOIN `WORKOUT` AS w ON w.`WorkoutID` = c.`WorkoutID`
-WHERE s.`UserID` = ?
-  AND s.`Date` >= ?
-  AND s.`Date` < ?
+WHERE s.`UserID` = 1
+  AND s.`Date` >= '2026-11-01'
+  AND s.`Date` < '2026-12-01'
 ORDER BY s.`Date`, s.`Start_Time` IS NULL, s.`Start_Time`;
 
 -- 5.2: Move workout session to new date.
 UPDATE `WORKOUT_SESSION`
-SET `Date` = ?
-WHERE `SessionNumber` = ?;
+SET `Date` = '2026-11-19'
+WHERE `UserID` = 1
+  AND `SessionNumber` = 2;
 
--- May not work
 -- 5.3.1: Delete a session, and its corresponding container.
-DELETE `WORKOUT_SESSION`, `WORKOUT_CONTAINER`, `CONTAINS`, `USES`
-FROM `WORKOUT_SESSION` 
-NATURAL JOIN `WORKOUT_CONTAINER` 
-NATURAL JOIN `CONTAINS` 
-LEFT JOIN `USES` ON `WORKOUT_SESSION`.`SessionNumber` = `USES`.`SessionNumber`
-WHERE `WORKOUT_SESSION`.`SessionNumber` = ?;
+-- Deleting the container cascades to the session, its CONTAINS rows, and its USES rows.
+-- Session 1 uses container 3.
+DELETE FROM `WORKOUT_CONTAINER`
+WHERE `ContainerID` = 3;
 
 -- 5.3.2: Mark as complete
 UPDATE `WORKOUT_SESSION`
-SET `Is_Completed` = ?
-WHERE `SessionNumber` = ?;
+SET `Is_Completed` = TRUE
+WHERE `UserID` = 1
+  AND `SessionNumber` = 2;
 
 -- 5.4: Create an empty session. Workouts are added to its container afterwards.
 INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
@@ -294,52 +293,70 @@ INSERT INTO `TRAINING_PERIOD` (`UserID`,
   `ParentPeriodOwnerUserID`,
   `ParentPeriodNumber`,
   `Name`)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+VALUES (1, '2026-12-01', '2026-12-14', '#14B8A6', NULL, NULL, 'Deload');
 
 -- 5.6: Move period to new dates
 UPDATE `TRAINING_PERIOD`
-SET `StartDate` = ?,
-  `EndDate` = ?
-WHERE `PeriodNumber` = ?;
+SET `StartDate` = '2026-11-16',
+  `EndDate` = '2026-11-30'
+WHERE `UserID` = 1
+  AND `PeriodNumber` = 2;
 
 -- 5.7.1: Delete period
+-- Sessions and child periods are unlinked first, not deleted.
+UPDATE `WORKOUT_SESSION`
+SET `PeriodOwnerUserID` = NULL,
+  `PeriodNumber` = NULL
+WHERE `PeriodOwnerUserID` = 1
+  AND `PeriodNumber` = 1;
+
+UPDATE `TRAINING_PERIOD`
+SET `ParentPeriodOwnerUserID` = NULL,
+  `ParentPeriodNumber` = NULL
+WHERE `ParentPeriodOwnerUserID` = 1
+  AND `ParentPeriodNumber` = 1;
+
 DELETE FROM `TRAINING_PERIOD`
-WHERE `PeriodNumber` = ?;
+WHERE `UserID` = 1
+  AND `PeriodNumber` = 1;
 
 -- 5.7.2: Rename period
 UPDATE `TRAINING_PERIOD`
-SET `Name` = ?
-WHERE `PeriodNumber` = ?;
+SET `Name` = 'Strength block'
+WHERE `UserID` = 1
+  AND `PeriodNumber` = 2;
 
 -- 5.7.3: Edit period details
 UPDATE `TRAINING_PERIOD`
-SET `UserID` = ?,
-  `PeriodNumber` = ?,
-  `StartDate` = ?,
-  `EndDate` = ?,
-  `Calendar_Color` = ?,
-  `ParentPeriodOwnerUserID` = ?,
-  `ParentPeriodNumber` = ?,
-  `Name` = ?
-WHERE `PeriodNumber` = ?;
+SET `UserID` = 1,
+  `PeriodNumber` = 2,
+  `StartDate` = '2026-11-16',
+  `EndDate` = '2026-11-30',
+  `Calendar_Color` = '#EC4899',
+  `ParentPeriodOwnerUserID` = NULL,
+  `ParentPeriodNumber` = NULL,
+  `Name` = 'Strength block'
+WHERE `UserID` = 1
+  AND `PeriodNumber` = 2;
 
 -- 5.8.1: Remove workout from session
 DELETE `WORKOUT`, `CONTAINS`
 FROM `WORKOUT` NATURAL JOIN `CONTAINS` AS w
-WHERE w.WorkoutID = ?;
+WHERE w.WorkoutID = 3;
 
 -- 5.8.2: Edit session details
 UPDATE `WORKOUT_SESSION`
-SET `UserID` = ?,
-  `SessionNumber` = ?,
-  `ContainerID` = ?,
-  `Date` = ?,
-  `Start_Time` = ?,
-  `End_Time` = ?,
-  `Is_Completed` = ?,
-  `PeriodOwnerUserID` = ?,
-  `PeriodNumber` = ?
-WHERE `SessionNumber` = ?;
+SET `UserID` = 1,
+  `SessionNumber` = 2,
+  `ContainerID` = 4,
+  `Date` = '2026-11-20',
+  `Start_Time` = '18:00:00',
+  `End_Time` = '19:00:00',
+  `Is_Completed` = FALSE,
+  `PeriodOwnerUserID` = 1,
+  `PeriodNumber` = 2
+WHERE `UserID` = 1
+  AND `SessionNumber` = 2;
 
 -- Session plan, with direct workouts followed by linked templates.
 -- Keep repeated workouts from separate sources, including archived templates.
@@ -353,7 +370,7 @@ WITH session_workouts AS (
     FROM `WORKOUT_SESSION` AS s
     JOIN `CONTAINS` AS c ON c.`ContainerID` = s.`ContainerID`
     WHERE s.`UserID` = 1
-      AND s.`SessionNumber` = 1
+      AND s.`SessionNumber` = 2
 
     UNION ALL
 
@@ -368,7 +385,7 @@ WITH session_workouts AS (
        AND t.`TemplateNumber` = ut.`TemplateNumber`
     JOIN `CONTAINS` AS c ON c.`ContainerID` = t.`ContainerID`
     WHERE ut.`SessionOwnerUserID` = 1
-      AND ut.`SessionNumber` = 1
+      AND ut.`SessionNumber` = 2
 )
 SELECT
     sw.`TemplateNumber`,
