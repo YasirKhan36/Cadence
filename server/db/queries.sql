@@ -33,26 +33,100 @@ WHERE p.`DeletedAt` IS NULL
 ORDER BY p.`CreatedAt` DESC, p.`UserID` DESC, p.`PostNumber` DESC
 LIMIT 20;
 
--- 4.1: Calendar sessions for the selected date range.
+-- 5.1: Calendar sessions for the selected date range.
 SELECT
     s.`SessionNumber`,
+    w.`WorkoutID`,
+    w.`Name`,
     s.`Date`,
     s.`Start_Time`,
     s.`End_Time`,
     s.`Is_Completed`,
-    wc.`Calendar_Color`,
-    tp.`Name` AS `TrainingPeriodName`
+    wc.`Calendar_Color`
 FROM `WORKOUT_SESSION` AS s
-JOIN `WORKOUT_CONTAINER` AS wc ON wc.`ContainerID` = s.`ContainerID`
-LEFT JOIN `TRAINING_PERIOD` AS tp
-    ON tp.`UserID` = s.`PeriodOwnerUserID`
-   AND tp.`PeriodNumber` = s.`PeriodNumber`
-WHERE s.`UserID` = 1
-  AND s.`Date` >= '2026-11-01'
-  AND s.`Date` < '2026-12-01'
-ORDER BY s.`Date`, s.`Start_Time` IS NULL, s.`Start_Time`, s.`SessionNumber`;
+NATURAL JOIN `WORKOUT_CONTAINER` AS wc
+NATURAL JOIN `CONTAINS` AS c
+LEFT JOIN `WORKOUT` AS w ON w.`WorkoutID` = c.`WorkoutID`
+WHERE s.`UserID` = ?
+  AND s.`Date` >= ?
+  AND s.`Date` < ?
+ORDER BY s.`Date`, s.`Start_Time` IS NULL, s.`Start_Time`;
 
--- 4.5: Session plan, with direct workouts followed by linked templates.
+-- 5.2: Move workout session to new date.
+UPDATE `WORKOUT_SESSION`
+SET `Date` = ?
+WHERE `SessionNumber` = ?;
+
+-- May not work
+-- 5.3.1: Delete a session, and its corresponding container.
+DELETE `WORKOUT_SESSION`, `WORKOUT_CONTAINER`, `CONTAINS`, `USES`
+FROM `WORKOUT_SESSION` 
+NATURAL JOIN `WORKOUT_CONTAINER` 
+NATURAL JOIN `CONTAINS` 
+LEFT JOIN `USES` ON `WORKOUT_SESSION`.`SessionNumber` = `USES`.`SessionNumber`
+WHERE `WORKOUT_SESSION`.`SessionNumber` = ?;
+
+-- 5.3.2: Mark as complete
+UPDATE `WORKOUT_SESSION`
+SET `Is_Completed` = ?
+WHERE `SessionNumber` = ?;
+
+-- 5.7.1: Delete period
+DELETE FROM `TRAINING_PERIOD`
+WHERE `PeriodNumber` = ?;
+
+-- 5.7.2: Rename period
+UPDATE `TRAINING_PERIOD`
+SET `Name` = ?
+WHERE `PeriodNumber` = ?;
+
+-- 5.7.3: Edit period details
+UPDATE `TRAINING_PERIOD`
+SET `UserID` = ?,
+  `PeriodNumber` = ?,
+  `StartDate` = ?,
+  `EndDate` = ?,
+  `Calendar_Color` = ?,
+  `ParentPeriodOwnerUserID` = ?,
+  `ParentPeriodNumber` = ?,
+  `Name` = ?
+WHERE `PeriodNumber` = ?;
+
+-- 5.5: Create period
+INSERT INTO `TRAINING_PERIOD` (`UserID`,
+  `StartDate`,
+  `EndDate`,
+  `Calendar_Color`,
+  `ParentPeriodOwnerUserID`,
+  `ParentPeriodNumber`,
+  `Name`)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- 5.8.1: Remove workout from session
+DELETE `WORKOUT`, `CONTAINS`
+FROM `WORKOUT` NATURAL JOIN `CONTAINS` AS w
+WHERE w.WorkoutID = ?;
+
+-- 5.8.2: Edit session details
+UPDATE `WORKOUT_SESSION`
+SET `UserID` = ?,
+  `SessionNumber` = ?,
+  `ContainerID` = ?,
+  `Date` = ?,
+  `Start_Time` = ?,
+  `End_Time` = ?,
+  `Is_Completed` = ?,
+  `PeriodOwnerUserID` = ?,
+  `PeriodNumber` = ?
+WHERE `SessionNumber` = ?;
+
+-- 5.6: Move period to new dates
+UPDATE `TRAINING_PERIOD`
+SET `StartDate` = ?,
+  `EndDate` = ?
+WHERE `PeriodNumber` = ?;
+
+-- Session plan, with direct workouts followed by linked templates.
 -- Keep repeated workouts from separate sources, including archived templates.
 -- Strength workouts have one row per planned set; cardio set fields are NULL.
 WITH session_workouts AS (
