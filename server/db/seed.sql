@@ -68,8 +68,12 @@ INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`,
 (1, 2, 4, '2026-11-18', '18:00:00', '19:00:00', FALSE, 1, 2),
 (2, 1, 5, '2026-11-17', NULL, NULL, FALSE, NULL, NULL);
 
+-- Seed two exercises in Maya's template to test reordering.
+-- Bench starts first, followed by Easy 5k; both workouts belong to Maya (user 1).
+-- Squats (workout 3) stays outside this template so the add example can insert it.
 INSERT INTO `CONTAINS` (`ContainerID`, `WorkoutID`, `WorkoutOrder`) VALUES
 (1, 2, 1),
+(1, 1, 2),
 (2, 4, 1),
 (3, 1, 1),
 (4, 3, 1),
