@@ -47,7 +47,7 @@ WHERE s.`UserID` = 1
 ORDER BY s.`Date`, s.`Start_Time` IS NULL, s.`Start_Time`, s.`SessionNumber`
 LIMIT 1;
 
--- 2.2: Latest community posts, excluding deleted posts.
+-- 2.2: Latest 10 community posts, excluding deleted posts.
 SELECT
     p.`UserID` AS `PostOwnerUserID`,
     p.`PostNumber`,
@@ -58,7 +58,7 @@ FROM `SOCIAL_POST` AS p
 JOIN `USER` AS u ON u.`UserID` = p.`UserID`
 WHERE p.`DeletedAt` IS NULL
 ORDER BY p.`CreatedAt` DESC, p.`UserID` DESC, p.`PostNumber` DESC
-LIMIT 20;
+LIMIT 10;
 
 -- 2.3: Publish a post. Post numbers count up separately for each user.
 INSERT INTO `SOCIAL_POST` (`UserID`, `PostNumber`, `Body`, `CreatedAt`)
@@ -184,22 +184,52 @@ SET `Name` = 'Upper body A'
 WHERE `UserID` = 1
   AND `TemplateNumber` = 1;
 
--- 4.5: Add an exercise to a template, at the end of its list.
+-- 3.5: Add, reorder or remove exercises (previously labeled 4.5 here).
+-- Run these examples in order after seed.sql. Container 1 is Maya's template.
+-- CONTAINS links a configured WORKOUT to a template; its subtype links to EXERCISE.
+-- 3.5 (add): Append Squats (workout 3) after Bench and Easy 5k, at position 3.
 INSERT INTO `CONTAINS` (`ContainerID`, `WorkoutID`, `WorkoutOrder`)
 SELECT 1, 3, COALESCE(MAX(`WorkoutOrder`), 0) + 1
 FROM `CONTAINS`
 WHERE `ContainerID` = 1;
 
--- 4.5: Move an exercise to a new spot. Two exercises can't share the same order.
-UPDATE `CONTAINS`
-SET `WorkoutOrder` = 3
-WHERE `ContainerID` = 1
-  AND `WorkoutID` = 3;
+-- 3.5 (reorder): Swap Easy 5k and Bench; leave Squats in position 3.
+-- Each update must preserve UNIQUE (ContainerID, WorkoutOrder) and positive orders.
+-- Group the swap in a transaction so it commits as one change.
+START TRANSACTION;
 
--- 4.5: Remove an exercise from a template. The workout itself is kept.
+-- Park Bench at unused position 4 to free position 1.
+UPDATE `CONTAINS`
+SET `WorkoutOrder` = 4
+WHERE `ContainerID` = 1
+  AND `WorkoutID` = 2;
+
+-- Move Easy 5k from position 2 to position 1.
+UPDATE `CONTAINS`
+SET `WorkoutOrder` = 1
+WHERE `ContainerID` = 1
+  AND `WorkoutID` = 1;
+
+-- Move Bench from its temporary position to the now-free position 2.
+UPDATE `CONTAINS`
+SET `WorkoutOrder` = 2
+WHERE `ContainerID` = 1
+  AND `WorkoutID` = 2;
+
+COMMIT;
+
+-- 3.5 (remove): Unlink Squats from this template; keep its workout and planned sets.
+-- Its use in session container 4 is also preserved. Removing the last item leaves no gap.
 DELETE FROM `CONTAINS`
 WHERE `ContainerID` = 1
   AND `WorkoutID` = 3;
+
+-- 3.5 (verify): The template now lists Easy 5k first and Bench second.
+SELECT c.`WorkoutOrder`, w.`WorkoutID`, w.`Name`
+FROM `CONTAINS` AS c
+JOIN `WORKOUT` AS w ON w.`WorkoutID` = c.`WorkoutID`
+WHERE c.`ContainerID` = 1
+ORDER BY c.`WorkoutOrder`;
 
 -- 4.6: Archive a template. Sessions already using it keep working.
 UPDATE `WORKOUT_TEMPLATE`
