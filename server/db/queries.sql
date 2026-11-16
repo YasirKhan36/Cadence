@@ -114,55 +114,32 @@ SET `DeletedAt` = NOW()
 WHERE `UserID` = 1
   AND `CommentNumber` = 1;
 
--- 3.1: Verify admin access. No row means the user is not an admin.
-SELECT `UserID`, `AdminID`
-FROM `ADMIN`
-WHERE `UserID` = 3;
+-- 3 Workout
 
--- 3.2: Remove any post.
-UPDATE `SOCIAL_POST`
-SET `DeletedAt` = NOW()
-WHERE `UserID` = 2
-  AND `PostNumber` = 3;
-
--- 3.3: Remove any comment.
-UPDATE `COMMENT`
-SET `DeletedAt` = NOW()
-WHERE `UserID` = 2
-  AND `CommentNumber` = 3;
-
--- 3.4: Record admin action on post.
-INSERT INTO `MANAGES_POST` (`AdminUserID`, `PostOwnerUserID`, `PostNumber`)
-VALUES (3, 2, 3);
-
--- 3.5: Record admin action on comment.
-INSERT INTO `MANAGES_COMMENT` (`AdminUserID`, `CommentOwnerUserID`, `CommentNumber`)
-VALUES (3, 2, 3);
-
--- 4.1: Browse exercises.
+-- 3.1: Browse exercises.
 SELECT `ExerciseID`, `Name`, `Description`
 FROM `EXERCISE`
 ORDER BY `Name`;
 
--- 4.2: Set cardio duration.
+-- 3.2: Set cardio duration.
 UPDATE `CARDIO_WORKOUT`
 SET `TargetDuration` = 35.00
 WHERE `WorkoutID` = 1;
 
--- 4.3: Set strength reps and weight for one set.
+-- 3.3: Set strength reps and weight for one set.
 UPDATE `PLANNED_SET`
 SET `TargetReps` = 10,
     `TargetWeight` = 55.00
 WHERE `WorkoutID` = 2
   AND `SetNumber` = 1;
 
--- 4.3: Add another set to the end.
+-- 3.3: Add another set to the end.
 INSERT INTO `PLANNED_SET` (`WorkoutID`, `SetNumber`, `TargetReps`, `TargetWeight`)
 SELECT 2, COALESCE(MAX(`SetNumber`), 0) + 1, 6, 65.00
 FROM `PLANNED_SET`
 WHERE `WorkoutID` = 2;
 
--- 4.4: Create a template. Every template gets its own container first.
+-- 3.4: Create a template. Every template gets its own container first.
 INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
 VALUES ('#14B8A6');
 
@@ -171,20 +148,38 @@ SELECT 1, COALESCE(MAX(`TemplateNumber`), 0) + 1, LAST_INSERT_ID(), 'Pull day'
 FROM `WORKOUT_TEMPLATE`
 WHERE `UserID` = 1;
 
--- 4.4: List own templates that are not archived.
+-- 3.4: List own templates that are not archived.
 SELECT `TemplateNumber`, `ContainerID`, `Name`
 FROM `WORKOUT_TEMPLATE`
 WHERE `UserID` = 1
   AND `ArchivedAt` IS NULL
 ORDER BY `Name`;
 
--- 4.4: Rename a template.
+-- 3.4: Rename a template.
 UPDATE `WORKOUT_TEMPLATE`
 SET `Name` = 'Upper body A'
 WHERE `UserID` = 1
   AND `TemplateNumber` = 1;
 
--- 3.5: Add, reorder or remove exercises (previously labeled 4.5 here).
+-- 3.4: Create a new strength workout with its planned sets.
+INSERT INTO `WORKOUT` (`UserID`, `Name`, `Description`)
+VALUES (1, 'Bench volume', 'Lighter weight, more reps.');
+
+INSERT INTO `STRENGTH_WORKOUT` (`WorkoutID`, `ExerciseID`)
+VALUES (LAST_INSERT_ID(), 4);
+
+INSERT INTO `PLANNED_SET` (`WorkoutID`, `SetNumber`, `TargetReps`, `TargetWeight`)
+VALUES (LAST_INSERT_ID(), 1, 12, 45.00),
+       (LAST_INSERT_ID(), 2, 12, 45.00);
+
+-- 3.4: Create a new cardio workout.
+INSERT INTO `WORKOUT` (`UserID`, `Name`, `Description`)
+VALUES (1, 'Pool laps', 'Easy pace, 20 laps.');
+
+INSERT INTO `CARDIO_WORKOUT` (`WorkoutID`, `Type`, `TargetDuration`, `ExerciseID`)
+VALUES (LAST_INSERT_ID(), 'Swim', 25.00, 3);
+
+-- 3.5: Add, reorder or remove exercises.
 -- Run these examples in order after seed.sql. Container 1 is Maya's template.
 -- CONTAINS links a configured WORKOUT to a template; its subtype links to EXERCISE.
 -- 3.5 (add): Append Squats (workout 3) after Bench and Easy 5k, at position 3.
@@ -231,45 +226,15 @@ JOIN `WORKOUT` AS w ON w.`WorkoutID` = c.`WorkoutID`
 WHERE c.`ContainerID` = 1
 ORDER BY c.`WorkoutOrder`;
 
--- 4.6: Archive a template. Sessions already using it keep working.
+-- 3.6: Archive a template. Sessions already using it keep working.
 UPDATE `WORKOUT_TEMPLATE`
 SET `ArchivedAt` = NOW()
 WHERE `UserID` = 2
   AND `TemplateNumber` = 1;
 
--- 4.7.1: Create a new strength workout with its planned sets.
-INSERT INTO `WORKOUT` (`UserID`, `Name`, `Description`)
-VALUES (1, 'Bench volume', 'Lighter weight, more reps.');
+-- 4 Calendar
 
-INSERT INTO `STRENGTH_WORKOUT` (`WorkoutID`, `ExerciseID`)
-VALUES (LAST_INSERT_ID(), 4);
-
-INSERT INTO `PLANNED_SET` (`WorkoutID`, `SetNumber`, `TargetReps`, `TargetWeight`)
-VALUES (LAST_INSERT_ID(), 1, 12, 45.00),
-       (LAST_INSERT_ID(), 2, 12, 45.00);
-
--- 4.7.1: Create a new cardio workout.
-INSERT INTO `WORKOUT` (`UserID`, `Name`, `Description`)
-VALUES (1, 'Pool laps', 'Easy pace, 20 laps.');
-
-INSERT INTO `CARDIO_WORKOUT` (`WorkoutID`, `Type`, `TargetDuration`, `ExerciseID`)
-VALUES (LAST_INSERT_ID(), 'Swim', 25.00, 3);
-
--- 4.7.2: Create a workout from a template, scheduled as a new session that uses it.
-INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
-VALUES ('#3B82F6');
-
-INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Is_Completed`)
-SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-21', FALSE
-FROM `WORKOUT_SESSION`
-WHERE `UserID` = 1;
-
-INSERT INTO `USES` (`SessionOwnerUserID`, `SessionNumber`, `TemplateOwnerUserID`, `TemplateNumber`, `TemplateOrder`)
-SELECT 1, MAX(`SessionNumber`), 1, 1, 1
-FROM `WORKOUT_SESSION`
-WHERE `UserID` = 1;
-
--- 5.1: Calendar sessions for the selected date range.
+-- 4.1: Calendar sessions for the selected date range.
 SELECT
     s.`SessionNumber`,
     w.`WorkoutID`,
@@ -288,34 +253,7 @@ WHERE s.`UserID` = 1
   AND s.`Date` < '2026-12-01'
 ORDER BY s.`Date`, s.`Start_Time` IS NULL, s.`Start_Time`;
 
--- 5.2: Move workout session to new date.
-UPDATE `WORKOUT_SESSION`
-SET `Date` = '2026-11-19'
-WHERE `UserID` = 1
-  AND `SessionNumber` = 2;
-
--- 5.3.1: Delete a session, and its corresponding container.
--- Deleting the container cascades to the session, its CONTAINS rows, and its USES rows.
--- Session 1 uses container 3.
-DELETE FROM `WORKOUT_CONTAINER`
-WHERE `ContainerID` = 3;
-
--- 5.3.2: Mark as complete
-UPDATE `WORKOUT_SESSION`
-SET `Is_Completed` = TRUE
-WHERE `UserID` = 1
-  AND `SessionNumber` = 2;
-
--- 5.4: Create an empty session. Workouts are added to its container afterwards.
-INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
-VALUES ('#22C55E');
-
-INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`)
-SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-22', '09:00:00', '10:00:00', FALSE, 1, 2
-FROM `WORKOUT_SESSION`
-WHERE `UserID` = 1;
-
--- 5.5: Create period
+-- 4.2: Create period
 INSERT INTO `TRAINING_PERIOD` (`UserID`,
   `StartDate`,
   `EndDate`,
@@ -325,14 +263,14 @@ INSERT INTO `TRAINING_PERIOD` (`UserID`,
   `Name`)
 VALUES (1, '2026-12-01', '2026-12-14', '#14B8A6', NULL, NULL, 'Deload');
 
--- 5.6: Move period to new dates
+-- 4.2: Move period to new dates
 UPDATE `TRAINING_PERIOD`
 SET `StartDate` = '2026-11-16',
   `EndDate` = '2026-11-30'
 WHERE `UserID` = 1
   AND `PeriodNumber` = 2;
 
--- 5.7.1: Delete period
+-- 4.2: Delete period
 -- Sessions and child periods are unlinked first, not deleted.
 UPDATE `WORKOUT_SESSION`
 SET `PeriodOwnerUserID` = NULL,
@@ -350,13 +288,13 @@ DELETE FROM `TRAINING_PERIOD`
 WHERE `UserID` = 1
   AND `PeriodNumber` = 1;
 
--- 5.7.2: Rename period
+-- 4.2: Rename period
 UPDATE `TRAINING_PERIOD`
 SET `Name` = 'Strength block'
 WHERE `UserID` = 1
   AND `PeriodNumber` = 2;
 
--- 5.7.3: Edit period details
+-- 4.2: Edit period details
 UPDATE `TRAINING_PERIOD`
 SET `UserID` = 1,
   `PeriodNumber` = 2,
@@ -369,12 +307,28 @@ SET `UserID` = 1,
 WHERE `UserID` = 1
   AND `PeriodNumber` = 2;
 
--- 5.8.1: Remove workout from session
-DELETE `WORKOUT`, `CONTAINS`
-FROM `WORKOUT` NATURAL JOIN `CONTAINS` AS w
-WHERE w.WorkoutID = 3;
+-- 4.3: Move workout session to new date.
+UPDATE `WORKOUT_SESSION`
+SET `Date` = '2026-11-19'
+WHERE `UserID` = 1
+  AND `SessionNumber` = 2;
 
--- 5.8.2: Edit session details
+-- 4.3: Delete a session, and its corresponding container.
+-- Deleting the container cascades to the session, its CONTAINS rows, and its USES rows.
+-- Session 1 uses container 3.
+DELETE FROM `WORKOUT_CONTAINER`
+WHERE `ContainerID` = 3;
+
+-- 4.3: Create an empty session. Workouts are added to its container afterwards.
+INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
+VALUES ('#22C55E');
+
+INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`)
+SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-22', '09:00:00', '10:00:00', FALSE, 1, 2
+FROM `WORKOUT_SESSION`
+WHERE `UserID` = 1;
+
+-- 4.3: Edit session details
 UPDATE `WORKOUT_SESSION`
 SET `UserID` = 1,
   `SessionNumber` = 2,
@@ -388,7 +342,26 @@ SET `UserID` = 1,
 WHERE `UserID` = 1
   AND `SessionNumber` = 2;
 
--- Session plan, with direct workouts followed by linked templates.
+-- 4.4: Create a workout from a template, scheduled as a new session that uses it.
+INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
+VALUES ('#3B82F6');
+
+INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Is_Completed`)
+SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-21', FALSE
+FROM `WORKOUT_SESSION`
+WHERE `UserID` = 1;
+
+INSERT INTO `USES` (`SessionOwnerUserID`, `SessionNumber`, `TemplateOwnerUserID`, `TemplateNumber`, `TemplateOrder`)
+SELECT 1, MAX(`SessionNumber`), 1, 1, 1
+FROM `WORKOUT_SESSION`
+WHERE `UserID` = 1;
+
+-- 4.4: Remove workout from session
+DELETE `WORKOUT`, `CONTAINS`
+FROM `WORKOUT` NATURAL JOIN `CONTAINS` AS w
+WHERE w.WorkoutID = 3;
+
+-- 4.5: Session plan, with direct workouts followed by linked templates.
 -- Keep repeated workouts from separate sources, including archived templates.
 -- Strength workouts have one row per planned set; cardio set fields are NULL.
 WITH session_workouts AS (
@@ -440,3 +413,36 @@ LEFT JOIN `EXERCISE` AS se ON se.`ExerciseID` = stw.`ExerciseID`
 LEFT JOIN `PLANNED_SET` AS ps ON ps.`WorkoutID` = stw.`WorkoutID`
 WHERE w.`UserID` = 1
 ORDER BY sw.`TemplateOrder`, sw.`WorkoutOrder`, ps.`SetNumber`;
+
+-- 4.6: Mark as complete
+UPDATE `WORKOUT_SESSION`
+SET `Is_Completed` = TRUE
+WHERE `UserID` = 1
+  AND `SessionNumber` = 2;
+
+-- 5 Moderation
+
+-- 5.1: Verify admin access. No row means the user is not an admin.
+SELECT `UserID`, `AdminID`
+FROM `ADMIN`
+WHERE `UserID` = 3;
+
+-- 5.2: Remove any post.
+UPDATE `SOCIAL_POST`
+SET `DeletedAt` = NOW()
+WHERE `UserID` = 2
+  AND `PostNumber` = 3;
+
+-- 5.3: Remove any comment.
+UPDATE `COMMENT`
+SET `DeletedAt` = NOW()
+WHERE `UserID` = 2
+  AND `CommentNumber` = 3;
+
+-- 5.4: Record admin action on post.
+INSERT INTO `MANAGES_POST` (`AdminUserID`, `PostOwnerUserID`, `PostNumber`)
+VALUES (3, 2, 3);
+
+-- 5.5: Record admin action on comment.
+INSERT INTO `MANAGES_COMMENT` (`AdminUserID`, `CommentOwnerUserID`, `CommentNumber`)
+VALUES (3, 2, 3);
