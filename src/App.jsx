@@ -3,13 +3,14 @@ import Button from 'react-bootstrap/Button'
 import Modal from 'react-bootstrap/Modal'
 import Home from './tabs/Home.jsx'
 import Workout from './tabs/Workout.jsx'
-import Calendar from './tabs/Calendar.jsx'
+import CalendarPage from './tabs/Calendar.jsx'
 import Profile from './tabs/Profile.jsx'
 import cadenceLogo from './assets/cadence.png'
 import homeIcon from './assets/icons/house.svg'
 import workoutIcon from './assets/icons/dumbbell.svg'
 import calendarIcon from './assets/icons/calendar.svg'
 import profileIcon from './assets/icons/user.svg'
+
 
 // These objects stand in for the API response. Home can render real posts
 // the same way once the response JSON is read into this shape.
@@ -62,7 +63,7 @@ export default function App() {
       <main>
         {tab === 'Home' && <Home posts={posts} />}
         {tab === 'Workout' && <Workout />}
-        {tab === 'Calendar' && <Calendar />}
+        {tab === 'Calendar' && <CalendarPage />}
         {tab === 'Profile' && <Profile />}
       </main>
 
