@@ -17,12 +17,12 @@ export default function CalendarPage()
       end: new Date(2026, 10, 23, 9, 30)
     },
   ])
-  const [selectedDates, setSelectedDates] = useState({start: null, end: null})
-  const [selectedSession, setSelectedSession] = useState({sessionId: null, sessionName: null, sessionDate: null, isAllDay: null, startTime: null, endTime: null})
+  const [selectedDates, setSelectedDates] = useState({start: undefined, end: undefined})
+  const [selectedSession, setSelectedSession] = useState({sessionId: undefined, sessionName: "", sessionDate: "", isAllDay: false, startTime: "", endTime: ""})
   const [showSessionEditor, setShowSessionEditor] = useState(false)
 
-  const saveSessionData = ({sessionId, sessionName, sessionDate, isAllDay, startTime, endTime}) => {
-    setEvents((prev) => [...prev, {id: sessionId, title: "New event", start, end }])
+  const saveSessionData = ({sessionName, sessionDate, startTime, endTime, color, allDay}) => {
+    setEvents((prev) => [...prev, {title: "sessionName", start: new Date(sessionDate.getFullYear(), sessionDate.getMonth(), sessionDate.getDay(), sessionDate.getHours(), sessionDate.getMinutes()), end: endTime, color: color, allDay: allDay}])
   }
   return (
     <>
@@ -49,40 +49,70 @@ export default function CalendarPage()
   );
 }
 
+
 function ModalSessionEditor({isOpen, onClose, onSave, sessionData})
 {
   const [name, setName] = useState(sessionData.sessionName)
   const [allDay, setAllDay] = useState(sessionData.isAllDay)
+  const [date, setDate] = useState(sessionData.sessionDate)
+  const [startTime, setStartTime] = useState(sessionData.startTime)
+  const [endTime, setEndTime] = useState(sessionData.endTime)
+  const [color, setColor] = useState(sessionData.color)
+  const [validated, setValidated] = useState(false)
+
+  const validate = () => {
+    if (!allDay && startTime != null && endTime != null)
+    {
+      const [startHours, startMinutes, startSeconds = 0] = startTime.split(':').map(Number);
+      const [endHours, endMinutes, endSeconds = 0] = startTime.split(':').map(Number);
+      setValidated((startHours < endHours || ((startHours == endHours) && startMinutes < endMinutes)))
+      return
+    }
+    if (allDay)
+    {
+      setValidated(true)
+      return
+    }
+    setValidated(false)
+  }
 
   if(!isOpen) return null
-  const handleSave = (event)=>{
+  const handleSave = (event)=> {
     event.preventDefault()
-    onSave()
-    setName("")
-  }
+    if (!validated)
+      return;
+    
+    onSave({sessionName: name, sessionDate: date, startTime: startTime, endTime: endTime, color: color, allDay: allDay})
+    }
   return (
     <Modal centered show={isOpen} onHide={onClose} aria-labelledby="session-name">
         <ModalBody>
           <Form>
               <Form.Label>Session name</Form.Label>
-              <Form.Control placeholder="New session" name="sessionName" required/>
+              <Form.Control placeholder="New session" name="sessionName" required onChange={(e) => setName(e.target.value)}/>
               <Form.Label>Date</Form.Label>
-              <Form.Control type="date"/>
+              <Form.Control type="date" defaultValue={date} required onChange={(e) => setDate(e.target.value)}/>
               <Row>
                 <Col className="d-flex flex-column align-items-center justify-content-center">
-                  <Form.Check type="switch" defaultValue={allDay} onChange={(e) => setAllDay(e.target.checked)}name="allDay" label="All day"/>
+                  <Form.Check type="switch" defaultValue={allDay} name="allDay" label="All day" onChange={(e) => {
+                    setAllDay(e.target.checked)
+                    validate()}}/>
                 </Col>
                 <Col>
                 <Form.Label>Start time</Form.Label>
-                <Form.Control disabled={allDay} type="time" name="startTime"/>
+                <Form.Control disabled={allDay} type="time" name="startTime" value={startTime} onChange={(e) => {
+                  setStartTime(e.target.value)
+                  validate()}}/>
                 </Col>
                 <Col>
                   <Form.Label>End time</Form.Label>
-                  <Form.Control disabled={allDay} type="time" name="endTime"/>
+                  <Form.Control disabled={allDay} type="time" name="endTime" value={endTime} onChange={(e) => {
+                    setEndTime(e.target.value)
+                    validate}}/>
                 </Col>
               </Row>
               <Form.Label>Color</Form.Label>
-              <Form.Control type="color"/>
+              <Form.Control type="color" defaultValue={"#2900be"} required onChange={(e) => setColor(e.target.value)}/>
               <Modal.Footer>
                 <Button variant="outline-secondary" onClick={onClose}>Cancel</Button>
                 <Button variant="dark" type="submit" onClick={handleSave}>Save</Button>
