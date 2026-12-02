@@ -1,5 +1,6 @@
 import express from 'express';
 import session from 'express-session';
+import accountRoutes from './routes/account.js';
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
@@ -15,6 +16,7 @@ app.use(session({
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
 // route files get plugged in here
+app.use('/api', accountRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);
