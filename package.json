@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node --watch server/index.js",
+    "db:reset": "mysql -u root -e \"DROP DATABASE IF EXISTS cadence\" && mysql -u root < server/db/schema.sql && mysql -u root cadence < server/db/seed.sql"
   },
   "repository": {
     "type": "git",
@@ -21,10 +22,10 @@
   "homepage": "https://github.com/YasirKhan36/Cadence#readme",
   "private": true,
   "dependencies": {
-    "@legendapp/list": "^3.9.2",
-    "@super-calendar/dom": "^2.23.1",
+    "bcryptjs": "^3.0.3",
     "bootstrap": "^5.3.9",
-    "date-fns": "^4.4.0",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
     "mysql2": "^3.24.6",
     "react": "^19.3.1",
     "react-bootstrap": "^2.10.10",

@@ -1,6 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import Button from 'react-bootstrap/Button'
 import Modal from 'react-bootstrap/Modal'
+import AuthScreen from './AuthScreen.jsx'
+import logOutIcon from './assets/icons/log-out.svg'
 import Home from './tabs/Home.jsx'
 import Workout from './tabs/Workout.jsx'
 import CalendarPage from './tabs/Calendar.jsx'
@@ -33,6 +35,27 @@ export default function App() {
   // Keep the feed here so the post form can add to it from any tab.
   const [posts, setPosts] = useState(samplePosts)
   const [showPost, setShowPost] = useState(false)
+  const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let ignore = false;
+    setUser(null);
+    fetch('/api/me').then(response => response.ok ? response.json() : null).then(result => {
+      if (!ignore) {
+        setUser(result);
+        setCheckingSession(false);
+      }
+    });
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  async function logOut() {
+    await fetch('/api/logout', { method: "POST" });
+    setUser(null);
+  }
 
   function publishPost(event) {
     event.preventDefault()
@@ -54,10 +77,18 @@ export default function App() {
     window.scrollTo(0, 0)
   }
 
+  if (checkingSession) return null
+  if (!user) return <AuthScreen onSignedIn={setUser} />
+
   return (
     <>
       <header className="site-header">
-        <div><img src={cadenceLogo} alt="Cadence" width="122" height="48" /></div>
+        <div className="d-flex justify-content-between">
+          <img src={cadenceLogo} alt="Cadence" width="122" height="48" />
+          <Button variant="outline-secondary" onClick={logOut}>
+            <img src={logOutIcon} alt="Log out" width="20" height="20" />
+          </Button>
+        </div>
       </header>
 
       <main>

@@ -2,11 +2,11 @@
 -- Parent tables go first so every foreign key points to an existing row.
 USE cadence;
 
--- Password hashes are fake placeholders, the real ones will come from the backend.
+-- Password hashes are bcrypt hashes of the demo password cadence123.
 INSERT INTO `USER` (`UserID`, `Username`, `Password_Hash`, `Birth_Date`) VALUES
-(1, 'maya_k', 'hashed_pw_mayak', '2003-04-12'),
-(2, 'devlifts', 'hashed_pw_devlifts', '2001-09-30'),
-(3, 'sam_admin', 'hashed_pw_samadmin', '1999-01-05');
+(1, 'maya_k', '$2b$10$OFx2HQiBnthuMajaLT0El.H.ZqgxcS0zWwinERZBgz9Yavatnw1z6', '2003-04-12'),
+(2, 'devlifts', '$2b$10$OFx2HQiBnthuMajaLT0El.H.ZqgxcS0zWwinERZBgz9Yavatnw1z6', '2001-09-30'),
+(3, 'sam_admin', '$2b$10$OFx2HQiBnthuMajaLT0El.H.ZqgxcS0zWwinERZBgz9Yavatnw1z6', '1999-01-05');
 
 -- Sam is the only admin.
 INSERT INTO `ADMIN` (`UserID`) VALUES
