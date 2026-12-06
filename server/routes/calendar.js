@@ -11,7 +11,7 @@ router.get('/sessions', requireUser, async (req, res) => {
     `SELECT
          s.\`SessionNumber\`,
          w.\`WorkoutID\`,
-         w.\`Name\`,
+         s.\`Name\`,
          s.\`Date\`,
          s.\`Start_Time\`,
          s.\`End_Time\`,
@@ -28,6 +28,130 @@ router.get('/sessions', requireUser, async (req, res) => {
     [req.userId, req.query.from ?? '', req.query.to ?? '']
   );
   res.json(rows);
+});
+
+router.post('/session', requireUser, async (req, res) => {
+  if (req.body.periodNumber == null)
+  {
+    const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      // Insert workout container
+      const [containerResult] = await connection.execute(
+        `INSERT INTO \`WORKOUT_CONTAINER\` (\`Calendar_Color\`)
+        VALUES (?)`,
+        [req.body.color]
+      );
+
+      const containerId = containerResult.insertId;
+
+      // Insert workout session
+      const [sessionResult] = await connection.execute(
+        `INSERT INTO \`WORKOUT_SESSION\`
+        (\`UserID\`, \`SessionNumber\`, \`ContainerID\`, \`Date\`, \`Name\`,
+          \`Start_Time\`, \`End_Time\`, \`Is_Completed\`,
+          \`PeriodOwnerUserID\`, \`PeriodNumber\`)
+        SELECT ?, COALESCE(MAX(\`SessionNumber\`), 0) + 1,
+                ?, ?, ?, ?, ?, FALSE, NULL, NULL
+        FROM \`WORKOUT_SESSION\`
+        WHERE \`UserID\` = ?`,
+        [
+          req.userId,
+          containerId,
+          req.body.date,
+          req.body.name,
+          req.body.startTime,
+          req.body.endTime,
+          req.userId
+        ]
+      );
+
+      await connection.commit();
+
+      res.json({
+        containerId,
+        sessionId: sessionResult.insertId
+      });
+
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+  else
+  {
+    const [rows] = await pool.execute(
+      `INSERT INTO \`WORKOUT_CONTAINER\` (\`Calendar_Color\`) VALUES (?);
+
+      INSERT INTO \`WORKOUT_SESSION\` (\`UserID\`, \`SessionNumber\`, \`ContainerID\`, \`Date\`, \`Name\`, \`Start_Time\`, \`End_Time\`, \`Is_Completed\`, \`PeriodOwnerUserID\`, \`PeriodNumber\`)
+      SELECT ?, COALESCE(MAX(\`SessionNumber\`), 0) + 1, LAST_INSERT_ID(), ?, ?, ?, ?, FALSE, ?, ?
+      FROM \`WORKOUT_SESSION\`
+      WHERE \`UserID\` = ?`,
+      [req.body.color, req.userId, req.body.date, req.body.name, req.body.startTime, req.body.endTime, req.userId, req.body.periodNumber, req.userId]
+    );
+    res.json(rows);
+  }
+});
+
+// Finds a session by SessionNumber
+router.get('/session/:sessionNumber', requireUser, async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT
+         s.\`SessionNumber\`,
+         s.\`Name\`,
+         s.\`Date\`,
+         s.\`Start_Time\`,
+         s.\`End_Time\`,
+         s.\`Is_Completed\`,
+         wc.\`Calendar_Color\`
+     FROM \`WORKOUT_SESSION\` AS s
+     NATURAL JOIN \`WORKOUT_CONTAINER\` AS wc
+     WHERE s.\`UserID\` = ?
+       AND s.\`SessionNumber\` = ?`,
+    [req.userId, Number(req.params.sessionNumber)]
+  );
+  res.json(rows[0]);
+});
+
+// 4.3 
+router.put('/session/:sessionNumber', requireUser, async (req, res) => {
+  const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      const result = await connection.execute(
+        `UPDATE \`WORKOUT_SESSION\`
+        SET \`Date\` = ?,
+          \`Start_Time\` = ?,
+          \`End_Time\` = ?
+        WHERE \`UserID\` = ?
+          AND \`SessionNumber\` = ?`,
+        [req.body.date, req.body.startTime, req.body.endTime, req.userId, Number(req.params.sessionNumber)]
+      );
+
+      const result2 = await connection.execute(
+        `UPDATE \`WORKOUT_CONTAINER\` AS wc
+        JOIN \`WORKOUT_SESSION\` AS ws
+          ON wc.\`ContainerID\` = ws.\`ContainerID\`
+        SET wc.\`Calendar_Color\` = ?
+        WHERE ws.\`UserID\` = ?
+          AND ws.\`SessionNumber\` = ?`,
+        [req.body.color, req.userId, Number(req.params.sessionNumber)]
+      );
+
+      await connection.commit();
+
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
 });
 
 // Add 4.2 to 4.6 here. Copy the route above: requireUser, req.userId, pool.execute with ?.
