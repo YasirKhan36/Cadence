@@ -94,6 +94,10 @@ router.get('/me', requireUser, async (req, res) => {
     [req.userId]
   );
   const user = rows[0];
+  if (!user) {
+    req.session.userId = null;
+    return res.status(401).json({ error: 'Please sign in' });
+  }
   res.json({ userId: user.UserID, username: user.Username, isAdmin: Boolean(user.isAdmin) });
 });
 
@@ -119,6 +123,10 @@ GROUP BY u.\`UserID\`, u.\`Username\`, u.\`Birth_Date\`, a.UserID`;
 
 router.get('/profile', requireUser, async (req, res) => {
   const [rows] = await pool.execute(profileSql, [req.userId]);
+  if (!rows[0]) {
+    req.session.userId = null;
+    return res.status(401).json({ error: 'Please sign in' });
+  }
   res.json(rows[0]);
 });
 
@@ -198,6 +206,10 @@ router.put('/password', requireUser, async (req, res) => {
     'SELECT `Password_Hash` FROM `USER` WHERE `UserID` = ?',
     [req.userId]
   );
+  if (!rows[0]) {
+    req.session.userId = null;
+    return res.status(401).json({ error: 'Please sign in' });
+  }
   const ok = await bcrypt.compare(currentPassword, rows[0].Password_Hash);
   if (!ok) {
     return res.status(401).json({ error: 'Current password is wrong' });

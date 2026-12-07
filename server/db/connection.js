@@ -7,6 +7,7 @@ const pool = mysql.createPool({
   user: process.env.DB_USER ?? 'root',
   database: process.env.DB_NAME ?? 'cadence',
   password: process.env.DB_PASSWORD ?? '',
+  charset: 'utf8mb4',
   dateStrings: true,
   waitForConnections: true,
   connectionLimit: 10,
