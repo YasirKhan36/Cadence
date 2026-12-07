@@ -61,6 +61,7 @@ export default function CalendarPage()
         });
 
       if (!response.ok) {
+        console.log(response.json())
         throw new Error(`HTTP error! Status: ${response.status}`);
       }
     }
@@ -125,9 +126,9 @@ function ModalSessionEditor({isOpen, onClose, onSave, sessionData})
 
   console.log(sessionData.date)
   const [id, setId] = useState(sessionData.id)
-  const [name, setName] = useState(sessionData.sessionName)
+  const [name, setName] = useState(sessionData.sessionName ?? "")
   const [allDay, setAllDay] = useState(sessionData.isAllDay ?? false)
-  const [date, setDate] = useState(sessionData.date)
+  const [date, setDate] = useState(sessionData.date ?? "")
   const [startTime, setStartTime] = useState(sessionData.startTime ?? "00:00")
   const [endTime, setEndTime] = useState(sessionData.endTime ?? "00:00")
   const [color, setColor] = useState(sessionData.color ?? "#2900be")
@@ -143,8 +144,9 @@ function ModalSessionEditor({isOpen, onClose, onSave, sessionData})
     }
     if (!allDay && (startTime != null && endTime != null))
     {
-      const [startHours, startMinutes, startSeconds = 0] = startTime.split(':').map(Number);
-      const [endHours, endMinutes, endSeconds = 0] = startTime.split(':').map(Number);
+      const [startHours, startMinutes] = startTime.split(':').map(Number);
+      const [endHours, endMinutes] = endTime.split(':').map(Number);
+
       if ((startHours < endHours || ((startHours == endHours) && startMinutes < endMinutes)))
       {
         console.log({sessionNumber: id, sessionName: name, sessionDate: date, startTime: startTime, endTime: endTime, color: color})
@@ -184,7 +186,7 @@ function ModalSessionEditor({isOpen, onClose, onSave, sessionData})
                 </Col>
               </Row>
               <Form.Label>Color</Form.Label>
-              <Form.Control type="color" onChange={(e) => setColor(e.target.value)}/>
+              <Form.Control type="color" value={color} onChange={(e) => setColor(e.target.value)}/>
               <Modal.Footer>
                 <Button variant="outline-secondary" onClick={onClose}>Cancel</Button>
                 <Button variant="dark" type="submit" onClick={handleSave}>Save</Button>

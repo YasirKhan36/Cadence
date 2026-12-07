@@ -127,11 +127,12 @@ router.put('/session/:sessionNumber', requireUser, async (req, res) => {
       const result = await connection.execute(
         `UPDATE \`WORKOUT_SESSION\`
         SET \`Date\` = ?,
+          \`Name\` = ?,
           \`Start_Time\` = ?,
           \`End_Time\` = ?
         WHERE \`UserID\` = ?
           AND \`SessionNumber\` = ?`,
-        [req.body.date, req.body.startTime, req.body.endTime, req.userId, Number(req.params.sessionNumber)]
+        [req.body.date, req.body.name, req.body.startTime, req.body.endTime, req.userId, Number(req.params.sessionNumber)]
       );
 
       const result2 = await connection.execute(
@@ -146,14 +147,22 @@ router.put('/session/:sessionNumber', requireUser, async (req, res) => {
 
       await connection.commit();
 
+      res.status(200).json({
+      message: "Session updated successfully",
+      sessionUpdated: result[0].affectedRows,
+      containerUpdated: result2[0].affectedRows
+      });
+
     } catch (error) {
       await connection.rollback();
-      throw error;
+      res.status(500).json({
+        message: "Failed to update session",
+        error: error.message
+      });
     } finally {
       connection.release();
     }
-});
 
-// Add 4.2 to 4.6 here. Copy the route above: requireUser, req.userId, pool.execute with ?.
+});
 
 export default router;
