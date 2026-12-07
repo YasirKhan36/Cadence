@@ -165,4 +165,15 @@ router.put('/session/:sessionNumber', requireUser, async (req, res) => {
 
 });
 
+router.put('/session/:sessionNumber/setDate', requireUser, async (req, res) => {
+  const result = await pool.execute(
+    `UPDATE \`WORKOUT_SESSION\`
+    SET \`Date\` = ?
+    WHERE \`UserID\` = ?
+      AND \`SessionNumber\` = ?`,
+    [req.body.date, req.userId, Number(req.params.sessionNumber)]
+  );
+  res.json(result);
+});
+
 export default router;
