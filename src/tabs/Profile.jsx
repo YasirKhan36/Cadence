@@ -8,20 +8,13 @@ import OverlayTrigger from 'react-bootstrap/OverlayTrigger'
 import Tooltip from 'react-bootstrap/Tooltip'
 import Modal from 'react-bootstrap/Modal'
 import Row from 'react-bootstrap/Row'
+import Spinner from 'react-bootstrap/Spinner'
+import { apiRequest } from '../api.js'
+import { formatDate, formatDateTime } from '../format.js'
+import PostFormModal from '../components/PostFormModal.jsx'
 import profileIcon from '../assets/icons/user.svg'
 import calendarIcon from '../assets/icons/calendar.svg'
 import workoutIcon from '../assets/icons/dumbbell.svg'
-
-// Dates come from MySQL as 'YYYY-MM-DD'. Adding T00:00 reads them as local dates,
-// so they don't shift to the day before in time zones behind UTC.
-function formatDate(date) {
-  return new Date(date + 'T00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })
-}
-
-// CreatedAt comes from MySQL as 'YYYY-MM-DD HH:MM:SS'. The T makes it a date-time JavaScript can read.
-function formatDateTime(dateTime) {
-  return new Date(dateTime.replace(' ', 'T')).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-}
 
 // Session status for the dot: done, still ahead, or in the past and not done.
 function sessionStatus(session) {
@@ -32,10 +25,11 @@ function sessionStatus(session) {
 }
 
 // 1.3 View and edit profile. The server knows who is signed in from the session cookie.
-export default function Profile() {
-  const [profile, setProfile] = useState(null);
-  const [activity, setActivity] = useState(null);
-  const [posts, setPosts] = useState(null);
+export default function Profile({ onUserUpdated }) {
+  const [profile, setProfile] = useState(null)
+  const [activity, setActivity] = useState(null)
+  const [posts, setPosts] = useState(null)
+  const [loadError, setLoadError] = useState('')
   const [editingPost, setEditingPost] = useState(null)
   const [showEdit, setShowEdit] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -43,43 +37,47 @@ export default function Profile() {
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    let ignore = false;
-    setProfile(null);
-    fetch('/api/profile').then(response => response.ok ? response.json() : null).then(result => {
-      if (!ignore) {
-        setProfile(result);
+    let ignore = false
+    setProfile(null)
+    setLoadError('')
+    apiRequest('/api/profile').then((res) => {
+      if (ignore) return
+      if (!res.ok) {
+        setLoadError(res.error)
+        return
       }
-    });
+      setProfile(res.data)
+    })
     return () => {
-      ignore = true;
-    };
-  }, []);
+      ignore = true
+    }
+  }, [])
 
   useEffect(() => {
-    let ignore = false;
-    setActivity(null);
-    fetch('/api/profile/activity').then(response => response.ok ? response.json() : null).then(result => {
-      if (!ignore) {
-        setActivity(result);
+    let ignore = false
+    setActivity(null)
+    apiRequest('/api/profile/activity').then((res) => {
+      if (!ignore && res.ok) {
+        setActivity(res.data)
       }
-    });
+    })
     return () => {
-      ignore = true;
-    };
-  }, []);
+      ignore = true
+    }
+  }, [])
 
   useEffect(() => {
-    let ignore = false;
-    setPosts(null);
-    fetch('/api/posts/mine').then(response => response.ok ? response.json() : null).then(result => {
-      if (!ignore) {
-        setPosts(result);
+    let ignore = false
+    setPosts(null)
+    apiRequest('/api/posts/mine').then((res) => {
+      if (!ignore && res.ok) {
+        setPosts(res.data)
       }
-    });
+    })
     return () => {
-      ignore = true;
-    };
-  }, []);
+      ignore = true
+    }
+  }, [])
 
   async function handleSubmit(e) {
     // Prevent the browser from reloading the page
@@ -92,19 +90,13 @@ export default function Profile() {
     // Or you can work with it as a plain object:
     const formJson = Object.fromEntries(formData.entries());
 
-    const response = await fetch('/api/profile', {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(formJson),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setError(data.error);
-      return;
+    const res = await apiRequest('/api/profile', { method: 'PUT', body: formJson })
+    if (!res.ok) {
+      setError(res.error)
+      return
     }
-    setProfile(data);
+    setProfile(res.data)
+    onUserUpdated?.(res.data.Username)
     setShowEdit(false)
     setNotice('Profile updated.')
   }
@@ -120,65 +112,41 @@ export default function Profile() {
     // Or you can work with it as a plain object:
     const formJson = Object.fromEntries(formData.entries());
 
-    const response = await fetch('/api/password', {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(formJson),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setError(data.error);
-      return;
+    const res = await apiRequest('/api/password', { method: 'PUT', body: formJson })
+    if (!res.ok) {
+      setError(res.error)
+      return
     }
     setShowPassword(false)
     setNotice('Password changed.')
   }
 
   // 2.6 Edit own post
-  async function handlePostSubmit(e) {
-    // Prevent the browser from reloading the page
-    e.preventDefault();
-
-    // Read the form data
-    const form = e.target;
-    const formData = new FormData(form);
-
-    // Or you can work with it as a plain object:
-    const formJson = Object.fromEntries(formData.entries());
-
-    const response = await fetch(`/api/posts/${editingPost.PostNumber}`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(formJson),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setError(data.error);
-      return;
+  async function savePostEdit(body) {
+    const res = await apiRequest(`/api/posts/${editingPost.PostNumber}`, {
+      method: 'PUT',
+      body: { body },
+    })
+    if (!res.ok) {
+      return { error: res.error }
     }
-    setPosts(posts.map((post) => post.PostNumber === editingPost.PostNumber ? { ...post, Body: formJson.body.trim() } : post))
-    setEditingPost(null)
+    setPosts(posts.map((post) => (post.PostNumber === editingPost.PostNumber ? { ...post, Body: body } : post)))
     setNotice('Post updated.')
+    return { ok: true }
   }
 
   // 2.6 Remove own post. The server hides it; the row stays for admin records.
   async function removePost(post) {
     if (!window.confirm('Remove this post? It will disappear from the feed.')) return
 
-    const response = await fetch(`/api/posts/${post.PostNumber}`, { method: "DELETE" });
-    if (!response.ok) return
+    const res = await apiRequest(`/api/posts/${post.PostNumber}`, { method: 'DELETE' })
+    if (!res.ok) {
+      setLoadError(res.error)
+      return
+    }
     setPosts(posts.filter((p) => p.PostNumber !== post.PostNumber))
-    setProfile({ ...profile, Posts: profile.Posts - 1 })
+    setProfile({ ...profile, Posts: Math.max(0, profile.Posts - 1) })
     setNotice('Post removed.')
-  }
-
-  function openPostEdit(post) {
-    setError('')
-    setEditingPost(post)
   }
 
   function openEdit() {
@@ -191,7 +159,18 @@ export default function Profile() {
     setShowPassword(true)
   }
 
-  if (!profile) return null
+  if (loadError && !profile) {
+    return <Alert variant="danger">{loadError}</Alert>
+  }
+
+  if (!profile) {
+    return (
+      <div className="text-secondary">
+        <Spinner animation="border" size="sm" role="status" className="me-2" />
+        Loading profile...
+      </div>
+    )
+  }
 
   const stats = [
     { title: 'Completed sessions', value: profile.CompletedSessions, icon: calendarIcon },
@@ -206,6 +185,11 @@ export default function Profile() {
       {notice && (
         <Alert variant="success" onClose={() => setNotice('')} dismissible>
           {notice}
+        </Alert>
+      )}
+      {loadError && (
+        <Alert variant="danger" onClose={() => setLoadError('')} dismissible>
+          {loadError}
         </Alert>
       )}
 
@@ -321,7 +305,7 @@ export default function Profile() {
               <div className="d-flex justify-content-between align-items-center">
                 <span className="text-secondary">{post.Comments} {post.Comments === 1 ? 'comment' : 'comments'}</span>
                 <div className="d-flex gap-2">
-                  <Button variant="outline-secondary" size="sm" onClick={() => openPostEdit(post)}>Edit</Button>
+                  <Button variant="outline-secondary" size="sm" onClick={() => setEditingPost(post)}>Edit</Button>
                   <Button variant="outline-danger" size="sm" onClick={() => removePost(post)}>Remove</Button>
                 </div>
               </div>
@@ -330,22 +314,14 @@ export default function Profile() {
         </section>
       )}
 
-      <Modal centered show={editingPost !== null} onHide={() => setEditingPost(null)} aria-labelledby="edit-post-title">
-        <form onSubmit={handlePostSubmit}>
-          <Modal.Header closeButton>
-            <Modal.Title id="edit-post-title">Edit post</Modal.Title>
-          </Modal.Header>
-          <Modal.Body>
-            <label className="form-label" htmlFor="edit-post-body">What would you like to share?</label>
-            <textarea className="form-control" id="edit-post-body" name="body" rows="4" defaultValue={editingPost?.Body} required />
-            <p className="text-danger">{error}</p>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="outline-secondary" onClick={() => setEditingPost(null)}>Cancel</Button>
-            <Button variant="dark" type="submit">Save</Button>
-          </Modal.Footer>
-        </form>
-      </Modal>
+      <PostFormModal
+        show={editingPost !== null}
+        title="Edit post"
+        submitLabel="Save"
+        initialValue={editingPost?.Body ?? ''}
+        onClose={() => setEditingPost(null)}
+        onSave={savePostEdit}
+      />
 
       <Modal centered show={showEdit} onHide={() => setShowEdit(false)} aria-labelledby="edit-profile-title">
         <form onSubmit={handleSubmit}>

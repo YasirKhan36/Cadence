@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node --watch server/index.js",
-    "db:reset": "mysql -u root -e \"DROP DATABASE IF EXISTS cadence\" && mysql -u root < server/db/schema.sql && mysql -u root cadence < server/db/seed.sql"
+    "db:reset": "mysql -u root -e \"DROP DATABASE IF EXISTS cadence\" && mysql -u root < server/db/schema.sql && mysql -u root cadence < server/db/seed.sql && mysql -u root cadence < server/db/procedures.sql"
   },
   "repository": {
     "type": "git",
@@ -24,6 +24,7 @@
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "bootstrap": "^5.3.9",
+    "emoji-picker-react": "^5.1.4",
     "express": "^5.3.0",
     "express-session": "^1.19.0",
     "mysql2": "^3.24.6",

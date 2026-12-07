@@ -6,7 +6,7 @@ React + Vite front end, Express API, MySQL.
 
 ```
 npm install
-npm run db:reset # rebuilds the cadence DB from schema.sql + seed.sql
+npm run db:reset # rebuilds the cadence DB from schema.sql + seed.sql + procedures.sql
 npm start        # API on :3001, restarts on save
 npm run dev      # app on :5173
 ```

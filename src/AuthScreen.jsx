@@ -1,13 +1,22 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import Alert from 'react-bootstrap/Alert'
 import Button from 'react-bootstrap/Button'
 import Card from 'react-bootstrap/Card'
+import { apiRequest } from './api.js'
 import cadenceLogo from './assets/cadence.png'
 import profileIcon from './assets/icons/user.svg'
 
 // Shown until someone signs in. One form handles both sign in and sign up.
-export default function AuthScreen({ onSignedIn }) {
+export default function AuthScreen({ onSignedIn, initialError = '' }) {
   const [mode, setMode] = useState('login')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initialError)
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError)
+    }
+  }, [initialError])
 
   async function handleSubmit(e) {
     // Prevent the browser from reloading the page
@@ -20,19 +29,19 @@ export default function AuthScreen({ onSignedIn }) {
     // Or you can work with it as a plain object:
     const formJson = Object.fromEntries(formData.entries());
 
-    const response = await fetch(`/api/${mode}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(formJson),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      setError(data.error);
-      return;
+    setSubmitting(true)
+    setError('')
+    const res = await apiRequest(`/api/${mode}`, {
+      method: 'POST',
+      body: formJson,
+    })
+    setSubmitting(false)
+
+    if (!res.ok) {
+      setError(res.error)
+      return
     }
-    onSignedIn(data);
+    onSignedIn(res.data)
   }
 
   return (
@@ -49,28 +58,64 @@ export default function AuthScreen({ onSignedIn }) {
           <Card as="article" body>
             <form onSubmit={handleSubmit}>
               <label className="form-label" htmlFor="auth-username">Username</label>
-              <input className="form-control mb-3" id="auth-username" name="username" required />
+              <input
+                className="form-control mb-3"
+                id="auth-username"
+                name="username"
+                autoComplete="username"
+                disabled={submitting}
+                required
+              />
 
               <label className="form-label" htmlFor="auth-password">Password</label>
-              <input className="form-control mb-3" id="auth-password" name="password" type="password" required />
+              <input
+                className="form-control mb-3"
+                id="auth-password"
+                name="password"
+                type="password"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                minLength={mode === 'register' ? 8 : undefined}
+                disabled={submitting}
+                required
+              />
 
               {mode === 'register' && (
                 <>
                   <label className="form-label" htmlFor="auth-birth-date">Birth date</label>
-                  <input className="form-control mb-3" id="auth-birth-date" name="birthDate" type="date" required />
+                  <input
+                    className="form-control mb-3"
+                    id="auth-birth-date"
+                    name="birthDate"
+                    type="date"
+                    disabled={submitting}
+                    required
+                  />
                 </>
               )}
 
               <div className="form-check mb-3">
-                <input className="form-check-input" type="checkbox" value="" id="checkDefault"
-                  onChange={(e) => setMode(e.target.checked ? 'register' : 'login')} />
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  checked={mode === 'register'}
+                  id="checkDefault"
+                  disabled={submitting}
+                  onChange={(e) => {
+                    setError('')
+                    setMode(e.target.checked ? 'register' : 'login')
+                  }}
+                />
                 <label className="form-check-label" htmlFor="checkDefault">
                   New here? Create an account
                 </label>
               </div>
 
-              <p className="text-danger">{error}</p>
-              <Button variant="dark" type="submit">{mode === 'register' ? 'Create account' : 'Sign in'}</Button>
+              {error && <Alert variant="danger" className="py-2">{error}</Alert>}
+              <Button variant="dark" type="submit" disabled={submitting}>
+                {submitting
+                  ? (mode === 'register' ? 'Creating account...' : 'Signing in...')
+                  : (mode === 'register' ? 'Create account' : 'Sign in')}
+              </Button>
             </form>
           </Card>
         </section>
