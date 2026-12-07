@@ -40,7 +40,6 @@ export default function CalendarPage()
   
   const saveSessionData = async ({sessionNumber, sessionName, sessionDate, startTime, endTime, color}) => {
 
-    dateTime = new Date(sessionDate)
     if (sessionNumber == null)
     {
       const response = await fetch(`/api/session`, {
