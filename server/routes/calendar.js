@@ -176,4 +176,53 @@ router.put('/session/:sessionNumber/setDate', requireUser, async (req, res) => {
   res.json(result);
 });
 
+router.post('/period', requireUser, async (req, res) => {
+  const result = await pool.execute(
+    `INSERT INTO \`TRAINING_PERIOD\` (\`UserID\`,
+      \`PeriodNumber\`,
+      \`StartDate\`,
+      \`EndDate\`,
+      \`Calendar_Color\`,
+      \`ParentPeriodOwnerUserID\`,
+      \`ParentPeriodNumber\`,
+      \`Name\`)
+    VALUES (?, COALESCE(MAX(\`PeriodNumber\`), 0) + 1, ?, ?, ?, ?, ?, ?)`,
+    [req.userId, req.body.startDate, req.body.endDate, req.body.color, req.userId, req.body.parentNumber, req.body.name]
+  );
+  res.json(result);
+});
+
+router.get('/periods', requireUser, async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT
+      \`PeriodNumber\`,
+      \`StartDate\`,
+      \`EndDate\`,
+      \`Calendar_Color\`,
+      \`ParentPeriodNumber\`,
+      \`Name\`
+      FROM \`TRAINING_PERIOD\`
+      WHERE \`UserID\` = ? AND \`StartDate\` >= ? AND \`EndDate\` <= ?`,
+    [req.userId, req.query.from ?? '', req.query.to ?? '']
+  );
+  res.json(rows);
+});
+
+// Finds a period by PeriodNumber
+router.get('/period/:periodNumber', requireUser, async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT
+      \`PeriodNumber\`,
+      \`StartDate\`,
+      \`EndDate\`,
+      \`Calendar_Color\`,
+      \`ParentPeriodNumber\`,
+      \`Name\`
+     FROM \`TRAINING_PERIOD\`
+     WHERE \`UserID\` = ?
+       AND \`PeriodNumber\` = ?`,
+    [req.userId, Number(req.params.periodNumber)]
+  );
+  res.json(rows[0]);
+});
 export default router;

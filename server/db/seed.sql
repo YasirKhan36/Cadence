@@ -56,8 +56,8 @@ INSERT INTO `PLANNED_SET` (`WorkoutID`, `SetNumber`, `TargetReps`, `TargetWeight
 
 -- Period 2 is a two week block inside period 1.
 INSERT INTO `TRAINING_PERIOD` (`UserID`, `PeriodNumber`, `StartDate`, `EndDate`, `Calendar_Color`, `ParentPeriodOwnerUserID`, `ParentPeriodNumber`, `Name`) VALUES
-(1, 1, '2026-11-01', '2026-12-31', '#A855F7', NULL, NULL, 'Base building'),
-(1, 2, '2026-11-16', '2026-11-29', '#EC4899', 1, 1, 'Strength block');
+(1, 1, '2026-12-01', '2026-12-31', '#A855F7', NULL, NULL, 'Base building'),
+(1, 2, '2026-12-16', '2026-12-29', '#EC4899', 1, 1, 'Strength block');
 
 INSERT INTO `WORKOUT_TEMPLATE` (`UserID`, `TemplateNumber`, `ContainerID`, `Name`, `ArchivedAt`) VALUES
 (1, 1, 1, 'Upper body', NULL),
