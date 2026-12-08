@@ -151,6 +151,25 @@ router.get('/next-session', requireUser, async (req, res) => {
   res.json({ ...session, workouts });
 });
 
+// 4.6 Mark a session complete via stored procedure (validates non-empty plan and planned sets).
+router.post('/sessions/:sessionNumber/complete', requireUser, async (req, res) => {
+  const sessionNumber = parsePositiveInt(req.params.sessionNumber);
+  if (!sessionNumber) {
+    return res.status(400).json({ error: 'Invalid session number' });
+  }
+
+  try {
+    await pool.execute('CALL sp_complete_session(?, ?)', [req.userId, sessionNumber]);
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.sqlState === '45000') { // Custom validation error raised by sp_complete_session.
+      const status = err.sqlMessage === 'Session not found' ? 404 : 400;
+      return res.status(status).json({ error: err.sqlMessage });
+    }
+    throw err;
+  }
+});
+
 // 2.2 Latest community posts, excluding deleted posts, with comment counts.
 router.get('/posts', requireUser, async (req, res) => {
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 50);

@@ -1,9 +1,33 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import pool from '../db/connection.js';
-import { requireUser } from '../auth.js';
+import { requireUser, requireAdmin } from '../auth.js';
 
 const router = express.Router();
+
+// Check that birthDate is a real YYYY-MM-DD calendar date and not in the future.
+function validateBirthDate(raw) {
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return 'Enter a valid birth date (YYYY-MM-DD)';
+  }
+  const [year, month, day] = raw.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day)); // UTC avoids local timezone drift when checking calendar rollover.
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() + 1 !== month ||
+    parsed.getUTCDate() !== day // Rejects impossible dates like 2026-02-31 that JS rolls into March.
+  ) {
+    return 'Enter a valid calendar date';
+  }
+  if (year < 1900) {
+    return 'Birth date must be in 1900 or later';
+  }
+  const today = new Date().toLocaleDateString('en-CA'); // en-CA formats as YYYY-MM-DD in local time.
+  if (raw > today) {
+    return 'Birth date cannot be in the future';
+  }
+  return null;
+}
 
 // 1.1 Register account
 router.post('/register', async (req, res) => {
@@ -17,10 +41,12 @@ router.post('/register', async (req, res) => {
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters' });
   }
-  if (!birthDate) {
-    return res.status(400).json({ error: 'Birth date is required' });
+  const birthDateError = validateBirthDate(birthDate);
+  if (birthDateError) {
+    return res.status(400).json({ error: birthDateError });
   }
 
+  // Password hashing adapted from bcryptjs docs: https://github.com/dcodeIO/bcrypt.js#usage---async
   const hash = await bcrypt.hash(password, 10);
   // Store hash in your password DB
   try {
@@ -54,6 +80,7 @@ router.post('/login', async (req, res, next) => {
     return res.status(401).json({ error: 'Wrong username or password' });
   }
 
+  // Session login/logout pattern adapted from express-session docs: https://expressjs.com/en/resources/middleware/session.html
   // regenerate the session, which is good practice to help
   // guard against forms of session fixation
   req.session.regenerate((err) => {
@@ -105,6 +132,7 @@ router.get('/me', requireUser, async (req, res) => {
 // The extra counts fill the stat cards on the Profile tab.
 const profileSql = `
 SELECT
+    u.\`UserID\`,
     u.\`Username\`,
     u.\`Birth_Date\`,
     COUNT(s.\`SessionNumber\`) AS \`CompletedSessions\`,
@@ -138,8 +166,9 @@ router.put('/profile', requireUser, async (req, res) => {
   if (!username || username.length > 80) {
     return res.status(400).json({ error: 'Username must be 1 to 80 characters' });
   }
-  if (!birthDate) {
-    return res.status(400).json({ error: 'Birth date is required' });
+  const birthDateError = validateBirthDate(birthDate);
+  if (birthDateError) {
+    return res.status(400).json({ error: birthDateError });
   }
 
   try {
@@ -225,6 +254,51 @@ router.put('/password', requireUser, async (req, res) => {
     [hash, req.userId]
   );
   res.json({ ok: true });
+});
+
+// 5.4 / 5.5 Combine MANAGES_POST and MANAGES_COMMENT into one admin moderation log.
+// Soft-deleted items return '[removed]' so removed text is never exposed.
+router.get('/admin/moderation-log', requireAdmin, async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT
+         'post' AS \`Kind\`,
+         mp.\`AdminUserID\`,
+         admin_u.\`Username\` AS \`AdminUsername\`,
+         mp.\`PostOwnerUserID\` AS \`OwnerUserID\`,
+         owner_u.\`Username\` AS \`OwnerUsername\`,
+         mp.\`PostNumber\` AS \`ItemNumber\`,
+         CASE WHEN p.\`DeletedAt\` IS NULL THEN 'Edited' ELSE 'Removed' END AS \`Status\`,
+         CASE WHEN p.\`DeletedAt\` IS NULL THEN p.\`Body\` ELSE '[removed]' END AS \`Body\`,
+         COALESCE(p.\`DeletedAt\`, p.\`CreatedAt\`) AS \`ActivityAt\`
+     FROM \`MANAGES_POST\` AS mp
+     JOIN \`USER\` AS admin_u ON admin_u.\`UserID\` = mp.\`AdminUserID\`
+     JOIN \`SOCIAL_POST\` AS p
+         ON p.\`UserID\` = mp.\`PostOwnerUserID\`
+        AND p.\`PostNumber\` = mp.\`PostNumber\`
+     JOIN \`USER\` AS owner_u ON owner_u.\`UserID\` = p.\`UserID\`
+
+     UNION ALL
+
+     SELECT
+         'comment' AS \`Kind\`,
+         mc.\`AdminUserID\`,
+         admin_u.\`Username\` AS \`AdminUsername\`,
+         mc.\`CommentOwnerUserID\` AS \`OwnerUserID\`,
+         owner_u.\`Username\` AS \`OwnerUsername\`,
+         mc.\`CommentNumber\` AS \`ItemNumber\`,
+         CASE WHEN c.\`DeletedAt\` IS NULL THEN 'Edited' ELSE 'Removed' END AS \`Status\`,
+         CASE WHEN c.\`DeletedAt\` IS NULL THEN c.\`Body\` ELSE '[removed]' END AS \`Body\`,
+         COALESCE(c.\`DeletedAt\`, c.\`CreatedAt\`) AS \`ActivityAt\`
+     FROM \`MANAGES_COMMENT\` AS mc
+     JOIN \`USER\` AS admin_u ON admin_u.\`UserID\` = mc.\`AdminUserID\`
+     JOIN \`COMMENT\` AS c
+         ON c.\`UserID\` = mc.\`CommentOwnerUserID\`
+        AND c.\`CommentNumber\` = mc.\`CommentNumber\`
+     JOIN \`USER\` AS owner_u ON owner_u.\`UserID\` = c.\`UserID\`
+
+     ORDER BY \`ActivityAt\` DESC, \`Kind\`, \`OwnerUserID\`, \`ItemNumber\``
+  );
+  res.json(rows);
 });
 
 export default router;

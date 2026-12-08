@@ -9,8 +9,10 @@ import profileIcon from './assets/icons/user.svg'
 // Shown until someone signs in. One form handles both sign in and sign up.
 export default function AuthScreen({ onSignedIn, initialError = '' }) {
   const [mode, setMode] = useState('login')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState(initialError)
   const [submitting, setSubmitting] = useState(false)
+  const today = new Date().toLocaleDateString('en-CA')
 
   useEffect(() => {
     if (initialError) {
@@ -18,6 +20,7 @@ export default function AuthScreen({ onSignedIn, initialError = '' }) {
     }
   }, [initialError])
 
+  // FormData submit handler adapted from React docs: https://react.dev/reference/react-dom/components/input#reading-the-input-values-when-submitting-a-form
   async function handleSubmit(e) {
     // Prevent the browser from reloading the page
     e.preventDefault();
@@ -28,6 +31,12 @@ export default function AuthScreen({ onSignedIn, initialError = '' }) {
 
     // Or you can work with it as a plain object:
     const formJson = Object.fromEntries(formData.entries());
+
+    if (mode === 'register' && formJson.password !== formJson.confirmPassword) {
+      setError('Passwords do not match')
+      return
+    }
+    delete formJson.confirmPassword // Client-only check; /api/register does not use this field.
 
     setSubmitting(true)
     setError('')
@@ -69,15 +78,45 @@ export default function AuthScreen({ onSignedIn, initialError = '' }) {
 
               <label className="form-label" htmlFor="auth-password">Password</label>
               <input
-                className="form-control mb-3"
+                className="form-control mb-2"
                 id="auth-password"
                 name="password"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 minLength={mode === 'register' ? 8 : undefined}
                 disabled={submitting}
                 required
               />
+
+              {mode === 'register' && (
+                <>
+                  <label className="form-label" htmlFor="auth-confirm-password">Confirm password</label>
+                  <input
+                    className="form-control mb-2"
+                    id="auth-confirm-password"
+                    name="confirmPassword"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    disabled={submitting}
+                    required
+                  />
+                </>
+              )}
+
+              <div className="form-check mb-3">
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  checked={showPassword}
+                  id="showPasswordCheck"
+                  disabled={submitting}
+                  onChange={(e) => setShowPassword(e.target.checked)}
+                />
+                <label className="form-check-label" htmlFor="showPasswordCheck">
+                  Show password
+                </label>
+              </div>
 
               {mode === 'register' && (
                 <>
@@ -87,6 +126,8 @@ export default function AuthScreen({ onSignedIn, initialError = '' }) {
                     id="auth-birth-date"
                     name="birthDate"
                     type="date"
+                    min="1900-01-01"
+                    max={today}
                     disabled={submitting}
                     required
                   />

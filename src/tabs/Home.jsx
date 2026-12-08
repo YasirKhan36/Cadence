@@ -40,6 +40,8 @@ export default function Home({ user, refreshKey, onOpenCalendar }) {
   const [nextSession, setNextSession] = useState(null)
   const [sessionLoading, setSessionLoading] = useState(true)
   const [sessionError, setSessionError] = useState('')
+  const [completeError, setCompleteError] = useState('')
+  const [completing, setCompleting] = useState(false)
   const [sessionAttempt, setSessionAttempt] = useState(0)
 
   const [posts, setPosts] = useState([])
@@ -54,11 +56,13 @@ export default function Home({ user, refreshKey, onOpenCalendar }) {
   const [notice, setNotice] = useState('')
 
   // 2.1 Load the user's next unfinished scheduled session.
+  // Ignore-flag fetch pattern adapted from React docs: https://react.dev/reference/react/useEffect#fetching-data-with-effects
   useEffect(() => {
     let ignore = false
     const today = new Date().toLocaleDateString('en-CA')
     setSessionLoading(true)
     setSessionError('')
+    setCompleteError('')
     apiRequest(`/api/next-session?today=${today}`).then((res) => {
       if (ignore) return
       setSessionLoading(false)
@@ -167,6 +171,23 @@ export default function Home({ user, refreshKey, onOpenCalendar }) {
     setNotice(isOwn ? 'Post removed.' : `Removed @${post.Username}'s post (recorded).`)
   }
 
+  // 4.6 One-click mark complete via sp_complete_session stored procedure.
+  async function markSessionComplete() {
+    if (!nextSession) return
+    setCompleting(true)
+    setCompleteError('')
+    const res = await apiRequest(`/api/sessions/${nextSession.SessionNumber}/complete`, {
+      method: 'POST',
+    })
+    setCompleting(false)
+    if (!res.ok) {
+      setCompleteError(res.error)
+      return
+    }
+    setNotice('Session marked complete.')
+    setSessionAttempt((n) => n + 1) // Re-fetch so the card advances to the next upcoming session.
+  }
+
   return (
     <>
       {notice && (
@@ -201,18 +222,35 @@ export default function Home({ user, refreshKey, onOpenCalendar }) {
           </Card>
         ) : (
           <Card as="article" body>
-            <div className="d-flex align-items-center gap-2 text-secondary mb-1">
-              <span
-                className="rounded-circle flex-shrink-0"
-                style={{ width: 10, height: 10, background: nextSession.Calendar_Color }}
-                aria-hidden="true"
-              />
-              <span>
-                {formatDate(nextSession.Date)}
-                {nextSession.Start_Time && ` · ${formatTime(nextSession.Start_Time)} – ${formatTime(nextSession.End_Time)}`}
-              </span>
+            <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
+              <div>
+                <div className="d-flex align-items-center gap-2 text-secondary mb-1">
+                  <span
+                    className="rounded-circle flex-shrink-0"
+                    style={{ width: 10, height: 10, background: nextSession.Calendar_Color }}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {formatDate(nextSession.Date)}
+                    {nextSession.Start_Time && ` · ${formatTime(nextSession.Start_Time)} – ${formatTime(nextSession.End_Time)}`}
+                  </span>
+                </div>
+                <h2 className="h4 mb-1">{nextSession.Templates || 'Workout session'}</h2>
+              </div>
+              <Button
+                variant="outline-success"
+                size="sm"
+                onClick={markSessionComplete}
+                disabled={completing}
+              >
+                {completing ? 'Saving...' : 'Mark complete'}
+              </Button>
             </div>
-            <h2 className="h4 mb-1">{nextSession.Templates || 'Workout session'}</h2>
+            {completeError && (
+              <Alert variant="danger" className="py-2 small mb-2" onClose={() => setCompleteError('')} dismissible>
+                {completeError}
+              </Alert>
+            )}
             {nextSession.PeriodName && (
               <p className="text-secondary mb-2">Training block: {nextSession.PeriodName}</p>
             )}
