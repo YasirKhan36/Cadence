@@ -95,7 +95,7 @@ export default function App() {
           <Home user={user} refreshKey={feedVersion} onOpenCalendar={() => setTab('Calendar')} />
         )}
         {tab === 'Workout' && <Workout />}
-        {tab === 'Calendar' && <Calendar />}
+        {tab === 'Calendar' && <CalendarPage />}
         {tab === 'Profile' && (
           <Profile
             showSettings={showSettings}
