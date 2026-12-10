@@ -68,20 +68,24 @@ WHERE `UserID` = 1;
 
 -- 2.4: Comment thread for a post, oldest first.
 -- Replies point to their parent comment so the frontend can nest them.
+-- Removed comments display as '[removed]' so their replies stay visible.
 SELECT
     c.`UserID`,
     c.`CommentNumber`,
     u.`Username`,
     c.`ParentCommentUserID`,
     c.`ParentCommentNumber`,
-    c.`Body`,
+    CASE WHEN c.`DeletedAt` IS NULL THEN c.`Body` ELSE '[removed]' END AS `Body`,
     c.`CreatedAt`
 FROM `COMMENT` AS c
+JOIN `SOCIAL_POST` AS p
+    ON p.`UserID` = c.`PostOwnerUserID`
+   AND p.`PostNumber` = c.`PostNumber`
 JOIN `USER` AS u ON u.`UserID` = c.`UserID`
 WHERE c.`PostOwnerUserID` = 1
   AND c.`PostNumber` = 1
-  AND c.`DeletedAt` IS NULL
-ORDER BY c.`CreatedAt`;
+  AND p.`DeletedAt` IS NULL
+ORDER BY c.`CreatedAt`, c.`UserID`, c.`CommentNumber`;
 
 -- 2.5: Comment on a post.
 INSERT INTO `COMMENT` (`UserID`, `CommentNumber`, `PostOwnerUserID`, `PostNumber`, `Body`, `CreatedAt`)
@@ -253,15 +257,20 @@ WHERE s.`UserID` = 1
   AND s.`Date` < '2026-12-01'
 ORDER BY s.`Date`, s.`Start_Time` IS NULL, s.`Start_Time`;
 
--- 4.2: Create period
-INSERT INTO `TRAINING_PERIOD` (`UserID`,
+-- 4.2: Create period. Period numbers count up separately for each user.
+INSERT INTO `TRAINING_PERIOD` (
+  `UserID`,
+  `PeriodNumber`,
   `StartDate`,
   `EndDate`,
   `Calendar_Color`,
   `ParentPeriodOwnerUserID`,
   `ParentPeriodNumber`,
-  `Name`)
-VALUES (1, '2026-12-01', '2026-12-14', '#14B8A6', NULL, NULL, 'Deload');
+  `Name`
+)
+SELECT 1, COALESCE(MAX(`PeriodNumber`), 0) + 1, '2026-12-01', '2026-12-14', '#14B8A6', NULL, NULL, 'Deload'
+FROM `TRAINING_PERIOD`
+WHERE `UserID` = 1;
 
 -- 4.2: Move period to new dates
 UPDATE `TRAINING_PERIOD`
@@ -356,10 +365,10 @@ SELECT 1, MAX(`SessionNumber`), 1, 1, 1
 FROM `WORKOUT_SESSION`
 WHERE `UserID` = 1;
 
--- 4.4: Remove workout from session
-DELETE `WORKOUT`, `CONTAINS`
-FROM `WORKOUT` NATURAL JOIN `CONTAINS` AS w
-WHERE w.WorkoutID = 3;
+-- 4.4: Remove workout from session container without deleting the shared workout definition.
+DELETE FROM `CONTAINS`
+WHERE `ContainerID` = 4
+  AND `WorkoutID` = 3;
 
 -- 4.5: Session plan, with direct workouts followed by linked templates.
 -- Keep repeated workouts from separate sources, including archived templates.
