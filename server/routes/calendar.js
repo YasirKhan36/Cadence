@@ -16,6 +16,7 @@ router.get('/sessions', requireUser, async (req, res) => {
          s.\`Start_Time\`,
          s.\`End_Time\`,
          s.\`Is_Completed\`,
+         s.\`PeriodNumber\`,
          wc.\`Calendar_Color\`
      FROM \`WORKOUT_SESSION\` AS s
      NATURAL JOIN \`WORKOUT_CONTAINER\` AS wc
@@ -30,71 +31,56 @@ router.get('/sessions', requireUser, async (req, res) => {
   res.json(rows);
 });
 
+// Create new session
 router.post('/session', requireUser, async (req, res) => {
-  if (req.body.periodNumber == null)
+  let periodNum = req.body.periodNumber
+  let ownerID = req.userId
+  if (req.body.periodNumber == null || req.body.periodNumber == "")
   {
-    const connection = await pool.getConnection();
-
-    try {
-      await connection.beginTransaction();
-
-      // Insert workout container
-      const [containerResult] = await connection.execute(
-        `INSERT INTO \`WORKOUT_CONTAINER\` (\`Calendar_Color\`)
-        VALUES (?)`,
-        [req.body.color]
-      );
-
-      const containerId = containerResult.insertId;
-
-      // Insert workout session
-      const [sessionResult] = await connection.execute(
-        `INSERT INTO \`WORKOUT_SESSION\`
-        (\`UserID\`, \`SessionNumber\`, \`ContainerID\`, \`Date\`, \`Name\`,
-          \`Start_Time\`, \`End_Time\`, \`Is_Completed\`,
-          \`PeriodOwnerUserID\`, \`PeriodNumber\`)
-        SELECT ?, COALESCE(MAX(\`SessionNumber\`), 0) + 1,
-                ?, ?, ?, ?, ?, FALSE, NULL, NULL
-        FROM \`WORKOUT_SESSION\`
-        WHERE \`UserID\` = ?`,
-        [
-          req.userId,
-          containerId,
-          req.body.date,
-          req.body.name,
-          req.body.startTime,
-          req.body.endTime,
-          req.userId
-        ]
-      );
-
-      await connection.commit();
-
-      res.json({
-        containerId,
-        sessionId: sessionResult.insertId
-      });
-
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
+    periodNum = null
+    ownerID = null
   }
-  else
-  {
-    const [rows] = await pool.execute(
-      `INSERT INTO \`WORKOUT_CONTAINER\` (\`Calendar_Color\`) VALUES (?);
+  const connection = await pool.getConnection();
 
-      INSERT INTO \`WORKOUT_SESSION\` (\`UserID\`, \`SessionNumber\`, \`ContainerID\`, \`Date\`, \`Name\`, \`Start_Time\`, \`End_Time\`, \`Is_Completed\`, \`PeriodOwnerUserID\`, \`PeriodNumber\`)
-      SELECT ?, COALESCE(MAX(\`SessionNumber\`), 0) + 1, LAST_INSERT_ID(), ?, ?, ?, ?, FALSE, ?, ?
+  try {
+    await connection.beginTransaction();
+
+    // Insert workout container
+    const [containerResult] = await connection.execute(
+      `INSERT INTO \`WORKOUT_CONTAINER\` (\`Calendar_Color\`)
+      VALUES (?)`,
+      [req.body.color]
+    );
+
+    const containerId = containerResult.insertId;
+
+    // Insert workout session
+    const [sessionResult] = await connection.execute(
+      `INSERT INTO \`WORKOUT_SESSION\`
+      (\`UserID\`, \`SessionNumber\`, \`ContainerID\`, \`Date\`, \`Name\`,
+        \`Start_Time\`, \`End_Time\`, \`Is_Completed\`,
+        \`PeriodOwnerUserID\`, \`PeriodNumber\`)
+      SELECT ?, COALESCE(MAX(\`SessionNumber\`), 0) + 1,
+              ?, ?, ?, ?, ?, FALSE, ?, ?
       FROM \`WORKOUT_SESSION\`
       WHERE \`UserID\` = ?`,
-      [req.body.color, req.userId, req.body.date, req.body.name, req.body.startTime, req.body.endTime, req.userId, req.body.periodNumber, req.userId]
+      [req.userId, containerId, req.body.date, req.body.name, req.body.startTime, req.body.endTime, ownerID, periodNum, req.userId]
     );
-    res.json(rows);
+
+    await connection.commit();
+
+    res.json({
+      containerId,
+      sessionId: sessionResult.insertId
+    });
+
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
+
 });
 
 // Finds a session by SessionNumber
@@ -107,6 +93,7 @@ router.get('/session/:sessionNumber', requireUser, async (req, res) => {
          s.\`Start_Time\`,
          s.\`End_Time\`,
          s.\`Is_Completed\`,
+         s.\`PeriodNumber\`,
          wc.\`Calendar_Color\`
      FROM \`WORKOUT_SESSION\` AS s
      NATURAL JOIN \`WORKOUT_CONTAINER\` AS wc
@@ -117,8 +104,15 @@ router.get('/session/:sessionNumber', requireUser, async (req, res) => {
   res.json(rows[0]);
 });
 
-// 4.3 
+// Update training session
 router.put('/session/:sessionNumber', requireUser, async (req, res) => {
+  let periodNum = req.body.periodNumber
+  let ownerID = req.userId
+  if (req.body.periodNumber == null || req.body.periodNumber == "")
+  {
+    periodNum = null
+    ownerID = null
+  }
   const connection = await pool.getConnection();
 
     try {
@@ -129,10 +123,12 @@ router.put('/session/:sessionNumber', requireUser, async (req, res) => {
         SET \`Date\` = ?,
           \`Name\` = ?,
           \`Start_Time\` = ?,
-          \`End_Time\` = ?
+          \`End_Time\` = ?, 
+          \`PeriodNumber\` = ?,
+          \`PeriodOwnerUserID\` = ?
         WHERE \`UserID\` = ?
           AND \`SessionNumber\` = ?`,
-        [req.body.date, req.body.name, req.body.startTime, req.body.endTime, req.userId, Number(req.params.sessionNumber)]
+        [req.body.date, req.body.name, req.body.startTime, req.body.endTime, periodNum, ownerID, req.userId, Number(req.params.sessionNumber)]
       );
 
       const result2 = await connection.execute(
@@ -165,6 +161,7 @@ router.put('/session/:sessionNumber', requireUser, async (req, res) => {
 
 });
 
+// Update session date
 router.put('/session/:sessionNumber/setDate', requireUser, async (req, res) => {
   const result = await pool.execute(
     `UPDATE \`WORKOUT_SESSION\`
@@ -176,22 +173,51 @@ router.put('/session/:sessionNumber/setDate', requireUser, async (req, res) => {
   res.json(result);
 });
 
+// Create new training period
 router.post('/period', requireUser, async (req, res) => {
-  const result = await pool.execute(
-    `INSERT INTO \`TRAINING_PERIOD\` (\`UserID\`,
-      \`PeriodNumber\`,
-      \`StartDate\`,
-      \`EndDate\`,
-      \`Calendar_Color\`,
-      \`ParentPeriodOwnerUserID\`,
-      \`ParentPeriodNumber\`,
-      \`Name\`)
-    VALUES (?, COALESCE(MAX(\`PeriodNumber\`), 0) + 1, ?, ?, ?, ?, ?, ?)`,
-    [req.userId, req.body.startDate, req.body.endDate, req.body.color, req.userId, req.body.parentNumber, req.body.name]
-  );
-  res.json(result);
+  if (req.body.parentNumber == null)
+  {
+    const result = await pool.execute(
+      `INSERT INTO \`TRAINING_PERIOD\`(
+        \`UserID\`,
+        \`PeriodNumber\`,
+        \`StartDate\`,
+        \`EndDate\`,
+        \`Calendar_Color\`,
+        \`ParentPeriodOwnerUserID\`,
+        \`ParentPeriodNumber\`,
+        \`Name\`
+      )
+      SELECT ?, COALESCE(MAX(\`PeriodNumber\`), 0) + 1, ?, ?, ?, ?, ?, ?
+      FROM \`TRAINING_PERIOD\`
+      WHERE \`UserID\` = ?`,
+      [req.userId, req.body.startDate, req.body.endDate, req.body.color, null, null, req.body.name, req.userId]
+    );
+    res.json(result);
+  }
+  else
+  {
+    const result = await pool.execute(
+      `INSERT INTO \`TRAINING_PERIOD\`(
+        \`UserID\`,
+        \`PeriodNumber\`,
+        \`StartDate\`,
+        \`EndDate\`,
+        \`Calendar_Color\`,
+        \`ParentPeriodOwnerUserID\`,
+        \`ParentPeriodNumber\`,
+        \`Name\`
+      )
+      SELECT ?, COALESCE(MAX(\`PeriodNumber\`), 0) + 1, ?, ?, ?, ?, ?, ?
+      FROM \`TRAINING_PERIOD\`
+      WHERE \`UserID\` = ?`,
+      [req.userId, req.body.startDate, req.body.endDate, req.body.color, req.userId, req.body.parentNumber, req.body.name, req.userId]
+    );
+    res.json(result);
+  }
 });
 
+// Get all training periods in range
 router.get('/periods', requireUser, async (req, res) => {
   const [rows] = await pool.execute(
     `SELECT
@@ -225,4 +251,61 @@ router.get('/period/:periodNumber', requireUser, async (req, res) => {
   );
   res.json(rows[0]);
 });
+
+// Update a period
+router.put('/period/:periodNumber', requireUser, async (req, res) => {
+  if (req.body.parentNumber == null)
+  {
+    const [rows] = await pool.execute(
+      `UPDATE \`TRAINING_PERIOD\`
+      SET 
+        \`StartDate\` = ?,
+        \`EndDate\` = ?,
+        \`Calendar_Color\` = ?,
+        \`ParentPeriodNumber\` = NULL,
+        \`ParentPeriodOwnerUserID\` = NULL,
+        \`Name\` = ?
+      WHERE \`UserID\` = ?
+        AND \`PeriodNumber\` = ?`,
+      [req.body.startDate, req.body.endDate, req.body.color, req.body.name, req.userId, Number(req.params.periodNumber)]
+    );
+    res.json(rows[0]);
+  }
+  else
+  {
+    const [rows] = await pool.execute(
+      `UPDATE \`TRAINING_PERIOD\`
+      SET 
+        \`StartDate\` = ?,
+        \`EndDate\` = ?,
+        \`Calendar_Color\` = ?,
+        \`ParentPeriodNumber\` = ?,
+        \`ParentPeriodOwnerUserID\` = ?,
+        \`Name\` = ?
+      WHERE \`UserID\` = ?
+        AND \`PeriodNumber\` = ?`,
+      [req.body.startDate, req.body.endDate, req.body.color, req.body.parentPeriod, req.userId, req.body.name, req.userId, Number(req.params.periodNumber)]
+    );
+    res.json(rows[0]);
+  }
+});
+
+// Get all periods overlapping a date
+router.get('/periods/:date', requireUser, async (req, res) => {
+  const [rows] = await pool.execute(
+    `SELECT
+      p.\`PeriodNumber\`,
+      p.\`StartDate\`,
+      p.\`EndDate\`,
+      p.\`Calendar_Color\`,
+      p.\`Name\`
+    FROM \`TRAINING_PERIOD\` AS p
+    WHERE p.\`UserID\` = ?
+      AND p.\`StartDate\` <= ?
+      AND p.\`EndDate\` >= ?`,
+    [req.userId, req.params.date, req.params.date]
+  );
+  res.json(rows);
+});
+
 export default router;
