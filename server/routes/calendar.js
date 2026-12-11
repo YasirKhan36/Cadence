@@ -173,6 +173,18 @@ router.put('/session/:sessionNumber/setDate', requireUser, async (req, res) => {
   res.json(result);
 });
 
+router.delete('/session/:sessionNumber', requireUser, async (req, res) => {
+  const result = await pool.execute(
+    `DELETE \`WORKOUT_CONTAINER\`
+    FROM \`WORKOUT_CONTAINER\`
+    JOIN \`WORKOUT_SESSION\` ON \`WORKOUT_CONTAINER\`.\`ContainerID\` = \`WORKOUT_SESSION\`.\`ContainerID\`
+    WHERE \`WORKOUT_SESSION\`.\`SessionNumber\` = ?
+    AND \`WORKOUT_SESSION\`.\`UserID\` = ?`,
+    [Number(req.params.sessionNumber), req.userId]
+  );
+  res.json(result);
+});
+
 // Create new training period
 router.post('/period', requireUser, async (req, res) => {
   if (req.body.parentNumber == null)
@@ -306,6 +318,44 @@ router.get('/periods/:date', requireUser, async (req, res) => {
     [req.userId, req.params.date, req.params.date]
   );
   res.json(rows);
+});
+
+router.delete('/period/:periodNumber', requireUser, async (req, res) => {
+  try {
+    const periodNumber = Number(req.params.periodNumber);
+    const userId = req.userId;
+
+    await pool.execute(
+      `UPDATE WORKOUT_SESSION
+       SET PeriodOwnerUserID = NULL,
+           PeriodNumber = NULL
+       WHERE PeriodOwnerUserID = ?
+         AND PeriodNumber = ?`,
+      [userId, periodNumber]
+    );
+
+    await pool.execute(
+      `UPDATE TRAINING_PERIOD
+       SET ParentPeriodOwnerUserID = NULL,
+           ParentPeriodNumber = NULL
+       WHERE ParentPeriodOwnerUserID = ?
+         AND ParentPeriodNumber = ?`,
+      [userId, periodNumber]
+    );
+
+    const [rows] = await pool.execute(
+      `DELETE FROM TRAINING_PERIOD
+       WHERE UserID = ?
+         AND PeriodNumber = ?`,
+      [userId, periodNumber]
+    );
+
+    res.json(rows);
+
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to delete training period' });
+  }
 });
 
 export default router;

@@ -145,6 +145,7 @@ export default function CalendarPage()
         setShowSessionEditor(true)
       }}
       onDragEvent={async (event, start, end) => {
+        console.log(end)
         if (event.id != null && event.isSession)
         {
           // Check if new date is outside the training period
@@ -156,12 +157,12 @@ export default function CalendarPage()
               headers: {"Content-Type": "application/json"},
             });
             if (!response.ok) {
-              console.log(response.json())
               throw new Error(`HTTP error! Status: ${response.status}`);
             }
             const data = await response.json()
             const startDate = new Date(`${data.StartDate}T00:00:00`)
             const endDate = new Date(`${data.EndDate}T00:00:00`)
+            console.log(endDate)
             if (startDate > end || endDate < end)
             {
               return
@@ -284,42 +285,75 @@ export default function CalendarPage()
       onClose()
       refreshEvents()
     }
+
+    const deleteSession = async () => {
+      const response = await fetch(`/api/session/${id}`, {
+        method: "DELETE",
+        headers: {"Content-Type": "application/json"},
+        });
+
+      if (!response.ok) {
+        setError(`Error updating session! Status: ${response.status}`)
+        return
+      }
+      onClose()
+      refreshEvents()
+    }
     
     return (
-      <Modal centered show={isOpen} onHide={onClose} aria-labelledby="session-name">
-        <ModalBody>
+      <Modal centered show={isOpen} onHide={onClose} aria-labelledby="session-name" contentClassName="session-modal">
+        <Modal.Header closeButton className="border-0 pb-0">
+          <div>
+            <Modal.Title id="session-name" className="fw-bold">Edit session</Modal.Title>
+            <div className="text-muted small mt-1">Manage your workout session details</div>
+          </div>
+        </Modal.Header>
+
+        <Modal.Body className="pt-4">
           <Form onSubmit={handleSave}>
-              <Form.Label>Session name</Form.Label>
-              <Form.Control placeholder="New session" name="sessionName" id="sessionName" value={name} onChange={(e) => setName(e.target.value)} required/>
-              <Form.Label>Date</Form.Label>
-              <Form.Control type="date" value={date} onChange={(e) => {setDate(e.target.value)}} required/>
+            <Form.Group className="mb-4">
+              <Form.Label className="fw-semibold">Session name</Form.Label>
+              <Form.Control className="custom-input" placeholder="Session name" name="sessionName" id="sessionName" value={name} onChange={(e) => setName(e.target.value)} required />
+            </Form.Group>
+
+            <Form.Group className="mb-4">
+              <Form.Label className="fw-semibold">Session date</Form.Label>
+              <Form.Control className="custom-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+            </Form.Group>
+
+            <div className="mb-4">
+              <div className="d-flex justify-content-between align-items-center mb-3">
+                <Form.Label className="fw-semibold mb-0">Session time</Form.Label>
+                <Form.Check type="switch" id="allDay" name="allDay" label="All day" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+              </div>
+
               <Row>
-                <Col className="d-flex flex-column align-items-center justify-content-center">
-                  <Form.Check type="switch" defaultValue={allDay} name="allDay" label="All day" onChange={(e) => setAllDay(e.target.checked)}/>
+                <Col xs={6}>
+                  <Form.Label className="text-muted small">Start time</Form.Label>
+                  <Form.Control className="custom-input" disabled={allDay} type="time" name="startTime" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
                 </Col>
-                <Col>
-                <Form.Label>Start time</Form.Label>
-                <Form.Control disabled={allDay} type="time" name="startTime" value={startTime} onChange={(e) => setStartTime(e.target.value)}/>
-                </Col>
-                <Col>
-                  <Form.Label>End time</Form.Label>
-                  <Form.Control disabled={allDay} type="time" name="endTime" value={endTime} onChange={(e) => setEndTime(e.target.value)}/>
+                <Col xs={6}>
+                  <Form.Label className="text-muted small">End time</Form.Label>
+                  <Form.Control className="custom-input" disabled={allDay} type="time" name="endTime" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
                 </Col>
               </Row>
-              <Row>
-                <Col>
-                  <Form.Label>Color</Form.Label>
-                </Col>
-                <Col>
-                  <Form.Label>Training period</Form.Label>
-                </Col>
-              </Row>
-              <Row>
-                <Col>
-                  <Form.Control type="color" value={color} onChange={(e) => setColor(e.target.value)} required/>
-                </Col>
-                <Col>
-                  <Form.Select value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)}>
+              {allDay && <Form.Text className="text-muted">This session will last all day.</Form.Text>}
+            </div>
+
+            <Row className="mb-4">
+              <Col xs={6}>
+                <Form.Group>
+                  <Form.Label className="fw-semibold">Session color</Form.Label>
+                  <div className="d-flex align-items-center gap-2">
+                    <Form.Control type="color" value={color} onChange={(e) => setColor(e.target.value)} className="color-picker" required />
+                  </div>
+                </Form.Group>
+              </Col>
+
+              <Col xs={6}>
+                <Form.Group>
+                  <Form.Label className="fw-semibold">Training period</Form.Label>
+                  <Form.Select className="custom-input" value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)}>
                     <option value="">None</option>
                     {periods.map((period) => (
                       <option key={period.PeriodNumber} value={period.PeriodNumber}>
@@ -327,16 +361,19 @@ export default function CalendarPage()
                       </option>
                     ))}
                   </Form.Select>
-                </Col>
-              </Row>
+                </Form.Group>
+              </Col>
+            </Row>
 
-              <p className="text-danger">{error}</p>
-              <Modal.Footer>
-                <Button variant="outline-secondary" onClick={onClose}>Cancel</Button>
-                <Button variant="dark" type="submit">Save</Button>
-              </Modal.Footer>
+            {error && <div className="alert alert-danger py-2 small mb-3">{error}</div>}
+
+            <Modal.Footer className="border-0 px-0 pb-0">
+              <Button variant="outline-danger" onClick={deleteSession} className="me-auto">Delete</Button>
+              <Button variant="light" onClick={onClose}>Cancel</Button>
+              <Button variant="dark" type="submit" className="px-4">Save changes</Button>
+            </Modal.Footer>
           </Form>
-        </ModalBody>
+        </Modal.Body>
       </Modal>
     )
   }
@@ -401,41 +438,75 @@ export default function CalendarPage()
       refreshEvents()
       onClose()
     }
-    return (
-      <Modal centered show={isOpen} onHide={onClose} aria-labelledby="period-name">
-        <ModalBody>
-          <Form onSubmit={handleSave}>
-              <Form.Label>Period name</Form.Label>
-              <Form.Control placeholder="New period" name="periodName" value={name} onChange={(e) => setName(e.target.value)} required/>
-              <Row>
-                <Col>
-                  <Form.Label>Start Date</Form.Label>
-                </Col>
-                <Col>
-                  <Form.Label>End Date</Form.Label>
-                </Col>
-              </Row>
-              <Row>
-                <Col>
-                  <Form.Control type="date" value={startDate} onChange={(e) => {setStartDate(e.target.value)}} required/>
-                </Col>
-                <Col>
-                  <Form.Control type="date" value={endDate} onChange={(e) => {setEndDate(e.target.value)}} required/>
-                </Col>
-              </Row>
-              <Form.Label>Parent period</Form.Label>
-              <Form.Select>
 
+    const deletePeriod = async () => {
+      const response = await fetch(`/api/period/${id}`, {
+        method: "DELETE",
+        headers: {"Content-Type": "application/json"},
+        });
+
+      if (!response.ok) {
+        setError(`Error deleting period! Status: ${response.status}`)
+        return
+      }
+      onClose()
+      refreshEvents()
+    }
+
+    return (
+      <Modal centered show={isOpen} onHide={onClose} aria-labelledby="period-name" contentClassName="period-modal">
+        <Modal.Header closeButton className="border-0 pb-0">
+          <div>
+            <Modal.Title id="period-name" className="fw-bold">Edit period</Modal.Title>
+            <div className="text-muted small mt-1">Manage your training period details</div>
+          </div>
+        </Modal.Header>
+
+        <Modal.Body className="pt-4">
+          <Form onSubmit={handleSave}>
+            <Form.Group className="mb-4">
+              <Form.Label className="fw-semibold">Period name</Form.Label>
+              <Form.Control className="custom-input" placeholder="Period name" name="periodName" value={name} onChange={(e) => setName(e.target.value)} required />
+            </Form.Group>
+
+            <div className="mb-4">
+              <Form.Label className="fw-semibold">Duration</Form.Label>
+              <Row>
+                <Col xs={6}>
+                  <Form.Label className="text-muted small">Start date</Form.Label>
+                  <Form.Control type="date" className="custom-input" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+                </Col>
+                <Col xs={6}>
+                  <Form.Label className="text-muted small">End date</Form.Label>
+                  <Form.Control type="date" className="custom-input" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+                </Col>
+              </Row>
+            </div>
+
+            <Form.Group className="mb-4">
+              <Form.Label className="fw-semibold">Parent period</Form.Label>
+              <Form.Select className="custom-input">
+                <option value="">No parent period</option>
               </Form.Select>
-              <Form.Label>Color</Form.Label>
-              <Form.Control type="color" value={color} onChange={(e) => setColor(e.target.value)} required/>
-              <p className="text-danger">{error}</p>
-              <Modal.Footer>
-                <Button variant="outline-secondary" onClick={onClose}>Cancel</Button>
-                <Button variant="dark" type="submit">Save</Button>
-              </Modal.Footer>
+              <Form.Text className="text-muted">Optionally organize this period under another period.</Form.Text>
+            </Form.Group>
+
+            <Form.Group className="mb-4">
+              <Form.Label className="fw-semibold d-block">Period color</Form.Label>
+              <div className="d-flex align-items-center gap-3">
+                <Form.Control type="color" value={color} onChange={(e) => setColor(e.target.value)} className="color-picker" title="Choose period color" />
+              </div>
+            </Form.Group>
+
+            {error && <div className="alert alert-danger py-2 small mb-3">{error}</div>}
+
+            <Modal.Footer className="border-0 px-0 pb-0">
+              <Button variant="outline-danger" onClick={deletePeriod} className="me-auto">Delete</Button>
+              <Button variant="light" onClick={onClose}>Cancel</Button>
+              <Button variant="dark" type="submit" className="px-4">Save changes</Button>
+            </Modal.Footer>
           </Form>
-        </ModalBody>
+        </Modal.Body>
       </Modal>
     )
   }
