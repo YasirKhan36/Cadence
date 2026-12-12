@@ -112,6 +112,7 @@ CREATE TABLE `WORKOUT_SESSION` (
   `SessionNumber` INT NOT NULL,
   `ContainerID` INT NOT NULL,
   `Date` DATE NOT NULL,
+  `Name` VARCHAR(120) NOT NULL,
   `Start_Time` TIME,
   `End_Time` TIME,
   `Is_Completed` BOOLEAN NOT NULL,

@@ -4,7 +4,7 @@ import AuthScreen from './AuthScreen.jsx'
 import PostFormModal from './components/PostFormModal.jsx'
 import Home from './tabs/Home.jsx'
 import Workout from './tabs/Workout.jsx'
-import Calendar from './tabs/Calendar.jsx'
+import CalendarPage from './tabs/Calendar.jsx'
 import Profile from './tabs/Profile.jsx'
 import cadenceLogo from './assets/cadence.png'
 import homeIcon from './assets/icons/house.svg'
@@ -95,7 +95,7 @@ export default function App() {
           <Home user={user} refreshKey={feedVersion} onOpenCalendar={() => setTab('Calendar')} />
         )}
         {tab === 'Workout' && <Workout />}
-        {tab === 'Calendar' && <Calendar />}
+        {tab === 'Calendar' && <CalendarPage />}
         {tab === 'Profile' && (
           <Profile
             showSettings={showSettings}

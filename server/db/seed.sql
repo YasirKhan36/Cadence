@@ -56,17 +56,17 @@ INSERT INTO `PLANNED_SET` (`WorkoutID`, `SetNumber`, `TargetReps`, `TargetWeight
 
 -- Period 2 is a two week block inside period 1.
 INSERT INTO `TRAINING_PERIOD` (`UserID`, `PeriodNumber`, `StartDate`, `EndDate`, `Calendar_Color`, `ParentPeriodOwnerUserID`, `ParentPeriodNumber`, `Name`) VALUES
-(1, 1, '2026-11-01', '2026-12-31', '#A855F7', NULL, NULL, 'Base building'),
-(1, 2, '2026-11-16', '2026-11-29', '#EC4899', 1, 1, 'Strength block');
+(1, 1, '2026-12-01', '2026-12-31', '#A855F7', NULL, NULL, 'Base building'),
+(1, 2, '2026-12-16', '2026-12-29', '#EC4899', 1, 1, 'Strength block');
 
 INSERT INTO `WORKOUT_TEMPLATE` (`UserID`, `TemplateNumber`, `ContainerID`, `Name`, `ArchivedAt`) VALUES
 (1, 1, 1, 'Upper body', NULL),
 (2, 1, 2, 'Leg day', NULL);
 
-INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`) VALUES
-(1, 1, 3, '2026-11-14', '07:00:00', '07:40:00', TRUE, 1, 1),
-(1, 2, 4, '2026-11-18', '18:00:00', '19:00:00', FALSE, 1, 2),
-(2, 1, 5, '2026-11-17', NULL, NULL, FALSE, NULL, NULL);
+INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Name`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`) VALUES
+(1, 1, 3, '2026-12-14', 'session 3', '07:00:00', '07:40:00', TRUE, 1, 1),
+(1, 2, 4, '2026-12-18', 'session 1', '18:00:00', '19:00:00', FALSE, 1, 2),
+(2, 1, 5, '2026-12-17', 'session 2', NULL, NULL, FALSE, NULL, NULL);
 
 -- Seed two exercises in Maya's template to test reordering.
 -- Bench starts first, followed by Easy 5k; both workouts belong to Maya (user 1).
