@@ -203,6 +203,7 @@ router.get('/profile/activity', requireUser, async (req, res) => {
   const [sessions] = await pool.execute(
     `SELECT
          s.\`SessionNumber\`,
+         s.\`Name\`,
          s.\`Date\`,
          s.\`Start_Time\`,
          s.\`End_Time\`,

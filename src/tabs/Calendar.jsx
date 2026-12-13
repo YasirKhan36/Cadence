@@ -1,12 +1,48 @@
 import React, { useCallback, useEffect } from 'react'
 import { useState } from "react"
-import { Calendar} from "@super-calendar/dom"
+import { Calendar } from "@super-calendar/dom"
+import { addMonths } from 'date-fns'
 import Button from 'react-bootstrap/Button'
 import Form from 'react-bootstrap/Form';
 import Modal from 'react-bootstrap/Modal'
 import { Col, Row } from 'react-bootstrap'
 import SessionEditor from '../components/SessionEditor.jsx'
 import { apiRequest } from '../api.js'
+import calendarIcon from '../assets/icons/calendar.svg'
+
+function textColorFor(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex ?? '')
+  if (!m) return '#fff'
+  const n = parseInt(m[1], 16)
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum > 0.65 ? '#111' : '#fff'
+}
+
+function renderMonthEvent({ event }) {
+  const bg = event.color || '#3B82F6'
+  return (
+    <span
+      style={{
+        display: 'block',
+        width: '100%',
+        height: '100%',
+        padding: '0 6px',
+        borderRadius: 4,
+        backgroundColor: bg,
+        color: textColorFor(bg),
+        fontSize: 11,
+        fontWeight: 600,
+        lineHeight: '18px',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        opacity: event.isSession ? 1 : 0.85,
+      }}
+    >
+      {event.isCompleted ? `✓ ${event.title}` : event.title}
+    </span>
+  )
+}
 
 export default function CalendarPage() 
 {
@@ -52,6 +88,7 @@ export default function CalendarPage()
       end: new Date(`${row.Date}T${row.End_Time ?? '23:59:00'}`),
       color: row.Calendar_Color,
       periodNumber: row.PeriodNumber,
+      isCompleted: Boolean(row.Is_Completed),
       isSession: true
     }));
 
@@ -80,22 +117,38 @@ export default function CalendarPage()
   }, [refreshEvents])
   
   return (
-    <>
-      {calendarError && <div role="alert" className="alert alert-danger">{calendarError} <Button size="sm" onClick={refreshEvents}>Retry</Button></div>}
-      <Button className="mb-2" variant="outline-dark" onClick={() => {
-        setSelectedSession({ date: date.toLocaleDateString('en-CA') })
-        setShowSessionEditor(true)
-      }}>Schedule session</Button>
-      <Button className="mb-2 ms-2" variant="outline-dark" onClick={() => {
-        const day = date.toLocaleDateString('en-CA')
-        setSelectedPeriod({ startDate: day, endDate: day })
-        setShowPeriodEditor(true)
-      }}>Create period</Button>
+    <section aria-labelledby="calendar-heading">
+      <h1 id="calendar-heading">
+        <img src={calendarIcon} alt="" width="20" height="20" /> Calendar
+      </h1>
+      {calendarError && <div role="alert" className="alert alert-danger d-flex justify-content-between align-items-center gap-2 py-2">
+        <span>{calendarError}</span>
+        <Button size="sm" variant="outline-danger" onClick={() => setCalendarError('')}>Dismiss</Button>
+      </div>}
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div className="d-flex gap-2">
+          <Button size="sm" variant="outline-dark" onClick={() => {
+            setSelectedSession({ date: date.toLocaleDateString('en-CA') })
+            setShowSessionEditor(true)
+          }}>Schedule session</Button>
+          <Button size="sm" variant="outline-dark" onClick={() => {
+            const day = date.toLocaleDateString('en-CA')
+            setSelectedPeriod({ startDate: day, endDate: day })
+            setShowPeriodEditor(true)
+          }}>Create period</Button>
+        </div>
+        <div className="btn-group btn-group-sm" role="group" aria-label="Month navigation">
+          <Button variant="outline-secondary" aria-label="Previous month" onClick={() => setDate(d => addMonths(d, -1))}>‹</Button>
+          <Button variant="outline-secondary" onClick={() => setDate(new Date())}>Today</Button>
+          <Button variant="outline-secondary" aria-label="Next month" onClick={() => setDate(d => addMonths(d, 1))}>›</Button>
+        </div>
+      </div>
       <Calendar
       mode="month"
       date={date}
       onChangeDate={setDate}
       events={events}
+      renderMonthEvent={renderMonthEvent}
       weekStartsOn={1}
       height={520}
       onPressEvent={async event => {
@@ -130,35 +183,15 @@ export default function CalendarPage()
       }}
       onDragEvent={async (event, start) => {
         const movedDate = start.toLocaleDateString('en-CA')
-        if (event.id != null && event.isSession)
-        {
-          // Check if new date is outside the training period
-          console.log(event.periodNumber)
-          if (event.periodNumber != null && event.periodNumber != "")
-          {
-            const response = await fetch(`/api/period/${event.periodNumber}`, {
-              method: "GET",
-              headers: {"Content-Type": "application/json"},
-            });
-            if (!response.ok) {
-              throw new Error(`HTTP error! Status: ${response.status}`);
-            }
-            const data = await response.json()
-            if (movedDate < data.StartDate || movedDate > data.EndDate)
-            {
-              return
-            }
-          }
-
-          const response = await fetch(`/api/session/${event.number}/setDate`, {
-            method: "PUT",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({date: movedDate})
-          });
-
-          if (!response.ok) {
-            console.log(response.json())
-            throw new Error(`HTTP error! Status: ${response.status}`);
+        if (event.id != null && event.isSession) {
+          const result = await apiRequest(`/api/session/${event.number}/setDate`, {
+            method: 'PUT',
+            body: { date: movedDate },
+          })
+          if (!result.ok) {
+            setCalendarError(result.error)
+          } else {
+            setCalendarError('')
           }
           refreshEvents()
         }
@@ -175,7 +208,7 @@ export default function CalendarPage()
           }
         }} />}
       {showPeriodEditor && <ModalPeriodEditor refreshEvents={refreshEvents} onClose={() => setShowPeriodEditor(false)} periodData={selectedPeriod} />}
-    </>
+    </section>
 
   );
 
@@ -233,13 +266,12 @@ function ModalPeriodEditor({refreshEvents, onClose, periodData}) {
     }
 
     const deletePeriod = async () => {
-      const response = await fetch(`/api/period/${id}`, {
-        method: "DELETE",
-        headers: {"Content-Type": "application/json"},
-        });
-
-      if (!response.ok) {
-        setError(`Error deleting period! Status: ${response.status}`)
+      if (!window.confirm('Delete this training period? Linked sessions and child periods will be kept.')) return
+      setBusy(true)
+      const result = await apiRequest(`/api/period/${id}`, { method: 'DELETE' })
+      if (!result.ok) {
+        setError(result.error)
+        setBusy(false)
         return
       }
       onClose()

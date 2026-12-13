@@ -338,10 +338,11 @@ export default function Profile({ showSettings, onCloseSettings, onLogOut, onUse
                       key={session.SessionNumber}
                     >
                       <div className="me-auto">
-                        <div className="fw-semibold">{session.Templates ?? 'Standalone workouts'}</div>
+                        <div className="fw-semibold">{session.Name || session.Templates || 'Standalone workouts'}</div>
                         <div className="text-secondary small">
                           {formatDate(session.Date)}
                           {session.Start_Time && ` · ${formatTime(session.Start_Time)} – ${formatTime(session.End_Time)}`}
+                          {session.Templates && session.Name !== session.Templates && ` · ${session.Templates}`}
                         </div>
                       </div>
                       <OverlayTrigger placement="top" overlay={<Tooltip id={`status-${session.SessionNumber}`}>{status.label}</Tooltip>}>

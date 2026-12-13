@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Button, Col, Form, Modal, Row } from 'react-bootstrap'
+import { Badge, Button, Col, Form, Modal, Row } from 'react-bootstrap'
 import { apiRequest } from '../api.js'
 
 // Selection order is the order shown on Home. Removing a link keeps the saved workout or template.
@@ -87,17 +87,27 @@ export default function SessionEditor({ sessionData, onClose, onSaved }) {
   }
 
   async function deleteSession() {
+    if (!window.confirm('Delete this workout session?')) return
     setSaving(true)
     const result = await apiRequest(`/api/session/${id}`, { method: 'DELETE' })
     if (result.ok) onSaved()
     else { setSaving(false); setError(result.error) }
   }
 
+  async function markComplete() {
+    setSaving(true)
+    setError('')
+    const result = await apiRequest(`/api/sessions/${id}/complete`, { method: 'POST' })
+    if (result.ok) onSaved(date)
+    else { setSaving(false); setError(result.error) }
+  }
+
   return (
     <Modal centered show scrollable onHide={saving ? undefined : onClose} aria-labelledby="session-name" contentClassName="session-modal">
       <Modal.Header closeButton={!saving} className="border-0 pb-0">
-        <div>
+        <div className="d-flex align-items-center gap-2">
           <Modal.Title id="session-name" className="fw-bold">{id ? 'Edit session' : 'Schedule session'}</Modal.Title>
+          {sessionData.completed && <Badge bg="success">Completed</Badge>}
         </div>
       </Modal.Header>
 
@@ -169,6 +179,9 @@ export default function SessionEditor({ sessionData, onClose, onSaved }) {
 
           <Modal.Footer className="border-0 px-0 pb-0">
             {id && <Button disabled={saving} variant="outline-danger" onClick={deleteSession} className="me-auto">Delete</Button>}
+            {id && !sessionData.completed && (
+              <Button disabled={saving} variant="outline-success" onClick={markComplete}>Mark complete</Button>
+            )}
             <Button disabled={saving} variant="light" onClick={onClose}>Cancel</Button>
             <Button variant="dark" type="submit" disabled={saving || !options} className="px-4">{saving ? 'Saving...' : 'Save changes'}</Button>
           </Modal.Footer>
