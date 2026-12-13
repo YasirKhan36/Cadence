@@ -190,50 +190,67 @@ router.get('/period-parents', requireUser, async (req, res) => {
   res.json(eligibleParents(rows, Number(req.query.exclude)));
 });
 
-async function savePeriod(req, res) {
+function periodError(message, status = 400) {
+  return Object.assign(new Error(message), { status });
+}
+
+async function withPeriodTransaction(req, res, writePeriod) {
+  const userId = req.userId;
   const { name, startDate, endDate, color, parentNumber = null } = req.body ?? {};
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 120 || !color ||
       !/^\d{4}-\d\d-\d\d$/.test(startDate) || !/^\d{4}-\d\d-\d\d$/.test(endDate) || startDate > endDate) {
     return res.status(400).json({ error: 'Enter a name and valid period dates.' });
   }
-  const editing = req.params.periodNumber !== undefined;
-  let id = Number(req.params.periodNumber);
+  const id = Number(req.params.periodNumber);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    // Serialize hierarchy changes for this owner before checking the ancestor chain.
-    await conn.execute('SELECT UserID FROM USER WHERE UserID = ? FOR UPDATE', [req.userId]);
-    const [periods] = await conn.execute(periodList + ' FOR UPDATE', [req.userId]);
-    if (editing && !periods.some(p => p.PeriodNumber === id)) {
-      await conn.rollback();
-      return res.status(404).json({ error: 'Period not found.' });
+    // Lock the owner before validating the hierarchy or allocating a period number.
+    await conn.execute('SELECT UserID FROM USER WHERE UserID = ? FOR UPDATE', [userId]);
+    const [periods] = await conn.execute(periodList + ' FOR UPDATE', [userId]);
+    if (req.params.periodNumber !== undefined && !periods.some(p => p.PeriodNumber === id)) {
+      throw periodError('Period not found.', 404);
     }
-    if (parentNumber !== null && !eligibleParents(periods, id).some(p => p.PeriodNumber === Number(parentNumber) && p.StartDate <= startDate && p.EndDate >= endDate)) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'Choose a parent that contains these dates and is outside this period’s descendants.' });
+    if (parentNumber !== null && !eligibleParents(periods, id).some(p =>
+      p.PeriodNumber === Number(parentNumber) && p.StartDate <= startDate && p.EndDate >= endDate)) {
+      throw periodError('Choose a parent that contains these dates and is outside this period’s descendants.');
     }
-    if (editing && periods.some(p => p.ParentPeriodNumber === id && (p.StartDate < startDate || p.EndDate > endDate))) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'These dates must include all child periods.' });
+    if (periods.some(p => p.ParentPeriodNumber === id && (p.StartDate < startDate || p.EndDate > endDate))) {
+      throw periodError('These dates must include all child periods.');
     }
-    const values = [name.trim(), startDate, endDate, color, parentNumber === null ? null : req.userId, parentNumber];
-    if (editing) {
-      await conn.execute('UPDATE TRAINING_PERIOD SET Name=?, StartDate=?, EndDate=?, Calendar_Color=?, ParentPeriodOwnerUserID=?, ParentPeriodNumber=? WHERE UserID=? AND PeriodNumber=?', [...values, req.userId, id]);
-    } else {
-      id = periods.reduce((max, p) => Math.max(max, p.PeriodNumber), 0) + 1;
-      await conn.execute('INSERT INTO TRAINING_PERIOD (Name,StartDate,EndDate,Calendar_Color,ParentPeriodOwnerUserID,ParentPeriodNumber,UserID,PeriodNumber) VALUES (?,?,?,?,?,?,?,?)', [...values, req.userId, id]);
-    }
+    const response = await writePeriod(conn, { name: name.trim(), startDate, endDate, color, parentNumber,
+      parentOwnerId: parentNumber === null ? null : userId, userId, id });
     await conn.commit();
-    res.json({ PeriodNumber: id });
+    res.json(response);
   } catch (err) {
     await conn.rollback();
+    if (err.status) return res.status(err.status).json({ error: err.message });
     throw err;
   } finally {
     conn.release();
   }
 }
-router.post('/period', requireUser, savePeriod);
-router.put('/period/:periodNumber', requireUser, savePeriod);
+
+// Create new training period
+router.post('/period', requireUser, (req, res) => withPeriodTransaction(req, res, async (conn, period) => {
+  const [result] = await conn.execute(
+      `INSERT INTO \`TRAINING_PERIOD\`(
+        \`UserID\`,
+        \`PeriodNumber\`,
+        \`StartDate\`,
+        \`EndDate\`,
+        \`Calendar_Color\`,
+        \`ParentPeriodOwnerUserID\`,
+        \`ParentPeriodNumber\`,
+        \`Name\`
+      )
+      SELECT ?, COALESCE(MAX(\`PeriodNumber\`), 0) + 1, ?, ?, ?, ?, ?, ?
+      FROM \`TRAINING_PERIOD\`
+      WHERE \`UserID\` = ?`,
+    [period.userId, period.startDate, period.endDate, period.color, period.parentOwnerId, period.parentNumber, period.name, period.userId]
+  );
+  return result;
+}));
 
 // Get all training periods in range
 router.get('/periods', requireUser, async (req, res) => {
@@ -269,6 +286,24 @@ router.get('/period/:periodNumber', requireUser, async (req, res) => {
   );
   res.json(rows[0]);
 });
+
+// Update a period
+router.put('/period/:periodNumber', requireUser, (req, res) => withPeriodTransaction(req, res, async (conn, period) => {
+  await conn.execute(
+      `UPDATE \`TRAINING_PERIOD\`
+      SET
+        \`StartDate\` = ?,
+        \`EndDate\` = ?,
+        \`Calendar_Color\` = ?,
+        \`ParentPeriodNumber\` = ?,
+        \`ParentPeriodOwnerUserID\` = ?,
+        \`Name\` = ?
+      WHERE \`UserID\` = ?
+        AND \`PeriodNumber\` = ?`,
+    [period.startDate, period.endDate, period.color, period.parentNumber, period.parentOwnerId, period.name, period.userId, period.id]
+  );
+  return { PeriodNumber: period.id };
+}));
 
 // Get all periods overlapping a date
 router.get('/periods/:date', requireUser, async (req, res) => {
