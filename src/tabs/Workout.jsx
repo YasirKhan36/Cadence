@@ -5,6 +5,7 @@ import Form from 'react-bootstrap/Form'
 import ListGroup from 'react-bootstrap/ListGroup'
 import Spinner from 'react-bootstrap/Spinner'
 import { apiRequest } from '../api.js'
+import TemplateEditor from '../components/TemplateEditor.jsx'
 import WorkoutEditor from '../components/WorkoutEditor.jsx'
 import workoutIcon from '../assets/icons/dumbbell.svg'
 
@@ -40,6 +41,8 @@ function useWorkoutList(url) {
 
 export default function Workout() {
   const { rows: exercises, error, retry } = useWorkoutList('/api/exercises')
+  const templates = useWorkoutList('/api/templates')
+  const [template, setTemplate] = useState(null)
   const library = useWorkoutList('/api/workouts')
   const [search, setSearch] = useState('')
   const [editor, setEditor] = useState(null)
@@ -92,6 +95,18 @@ export default function Workout() {
         )}
       </section>
 
+      <section className="mt-4" aria-labelledby="templates-heading">
+        <h2 className="h6" id="templates-heading">My templates</h2>
+        {templates.error ? <Alert variant="danger">{templates.error} <Button onClick={templates.retry}>Retry</Button></Alert>
+          : templates.rows === null ? <p role="status">Loading templates...</p>
+          : <><Button size="sm" className="mb-2" variant="outline-dark" disabled={!library.rows} onClick={() => setTemplate({})}>Create template</Button>
+            <ListGroup>{templates.rows.map(t => <ListGroup.Item key={t.TemplateNumber} className="d-flex justify-content-between align-items-center">
+              {t.Name}<Button size="sm" variant="outline-dark" disabled={!library.rows} onClick={() => setTemplate(t)} aria-label={`Edit template ${t.Name}`}>Edit</Button>
+            </ListGroup.Item>)}</ListGroup></>}
+      </section>
+      {template && <TemplateEditor template={template} workouts={library.rows ?? []} onClose={() => setTemplate(null)}
+        onSaved={message => { setTemplate(null); setNotice(message); templates.retry() }} />}
+
       <section className="mt-4" aria-labelledby="exercise-catalog-heading">
         <h2 className="h6" id="exercise-catalog-heading">Exercise catalog</h2>
 
@@ -103,7 +118,7 @@ export default function Workout() {
           </Alert>
         ) : exercises === null ? (
           <p className="text-secondary" role="status">
-            <Spinner animation="border" size="sm" className="me-2" aria-hidden="true" />
+            <Spinner as="span" animation="border" size="sm" className="me-2" aria-hidden="true" />
             Loading exercises...
           </p>
         ) : exercises.length === 0 ? (

@@ -17,14 +17,72 @@ router.get('/exercises', requireUser, async (req, res) => {
 // 3.4 List own templates that are not archived.
 router.get('/templates', requireUser, async (req, res) => {
   const [rows] = await pool.execute(
-    `SELECT \`TemplateNumber\`, \`ContainerID\`, \`Name\`
-     FROM \`WORKOUT_TEMPLATE\`
-     WHERE \`UserID\` = ?
-       AND \`ArchivedAt\` IS NULL
-     ORDER BY \`Name\``,
+    `SELECT t.TemplateNumber, t.ContainerID, t.Name,
+            (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', c.WorkoutID, 'position', c.WorkoutOrder))
+             FROM CONTAINS c WHERE c.ContainerID = t.ContainerID) AS items
+     FROM WORKOUT_TEMPLATE t WHERE t.UserID = ? AND t.ArchivedAt IS NULL ORDER BY t.Name, t.TemplateNumber`,
     [req.userId]
   );
-  res.json(rows);
+  res.json(rows.map(({ items, ...template }) => ({
+    ...template, workoutIds: (items ?? []).sort((a, b) => a.position - b.position).map(item => item.id)
+  })));
+});
+
+// Save the container and its ordered membership together. Sessions reference the same template.
+async function saveTemplate(req, res) {
+  const { name, workoutIds } = req.body ?? {};
+  if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 120 ||
+      !Array.isArray(workoutIds) || workoutIds.some(id => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(workoutIds).size !== workoutIds.length) {
+    return res.status(400).json({ error: 'Enter a template name and choose each workout at most once.' });
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.execute('SELECT UserID FROM USER WHERE UserID = ? FOR UPDATE', [req.userId]);
+    if (workoutIds.length) {
+      const [owned] = await conn.query('SELECT WorkoutID FROM WORKOUT WHERE UserID = ? AND WorkoutID IN (?) FOR SHARE', [req.userId, workoutIds]);
+      if (owned.length !== workoutIds.length) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'A selected workout is unavailable.' });
+      }
+    }
+    let number = Number(req.params.number);
+    let container;
+    if (req.params.number !== undefined) {
+      const [rows] = await conn.execute('SELECT ContainerID FROM WORKOUT_TEMPLATE WHERE UserID = ? AND TemplateNumber = ? AND ArchivedAt IS NULL FOR UPDATE', [req.userId, number]);
+      if (!rows.length) {
+        await conn.rollback();
+        return res.status(404).json({ error: 'Template unavailable.' });
+      }
+      container = rows[0].ContainerID;
+      await conn.execute('UPDATE WORKOUT_TEMPLATE SET Name = ? WHERE UserID = ? AND TemplateNumber = ?', [name.trim(), req.userId, number]);
+      await conn.execute('DELETE FROM CONTAINS WHERE ContainerID = ?', [container]);
+    } else {
+      const [[next]] = await conn.execute('SELECT COALESCE(MAX(TemplateNumber),0)+1 AS number FROM WORKOUT_TEMPLATE WHERE UserID = ?', [req.userId]);
+      number = next.number;
+      const [result] = await conn.execute('INSERT INTO WORKOUT_CONTAINER (Calendar_Color) VALUES (?)', ['#2900be']);
+      container = result.insertId;
+      await conn.execute('INSERT INTO WORKOUT_TEMPLATE (UserID,TemplateNumber,ContainerID,Name) VALUES (?,?,?,?)', [req.userId, number, container, name.trim()]);
+    }
+    if (workoutIds.length) {
+      await conn.query('INSERT INTO CONTAINS (ContainerID, WorkoutID, WorkoutOrder) VALUES ?', [workoutIds.map((id, index) => [container, id, index+1])]);
+    }
+    await conn.commit();
+    res.status(req.params.number ? 200 : 201).json({ TemplateNumber: number });
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+router.post('/templates', requireUser, saveTemplate);
+router.put('/templates/:number', requireUser, saveTemplate);
+router.delete('/templates/:number', requireUser, async (req, res) => {
+  const [result] = await pool.execute('UPDATE WORKOUT_TEMPLATE SET ArchivedAt = CURRENT_TIMESTAMP WHERE UserID = ? AND TemplateNumber = ? AND ArchivedAt IS NULL', [req.userId, Number(req.params.number)]);
+  if (!result.affectedRows) return res.status(404).json({ error: 'Template unavailable.' });
+  res.json({ archived: true });
 });
 
 // A workout belongs to one user and configures one catalog exercise.
