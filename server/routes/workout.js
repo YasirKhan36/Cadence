@@ -55,6 +55,29 @@ async function saveTemplate(req, res) {
         await conn.rollback();
         return res.status(404).json({ error: 'Template unavailable.' });
       }
+      if (workoutIds.length === 0) {
+        const [completed] = await conn.execute(
+          `SELECT s.SessionNumber
+           FROM USES u
+           JOIN WORKOUT_SESSION s
+             ON s.UserID = u.SessionOwnerUserID AND s.SessionNumber = u.SessionNumber
+           WHERE u.TemplateOwnerUserID = ? AND u.TemplateNumber = ? AND s.Is_Completed = TRUE
+             AND NOT EXISTS (SELECT 1 FROM CONTAINS c WHERE c.ContainerID = s.ContainerID)
+             AND NOT EXISTS (
+               SELECT 1 FROM USES u2
+               JOIN WORKOUT_TEMPLATE t2 ON t2.UserID = u2.TemplateOwnerUserID AND t2.TemplateNumber = u2.TemplateNumber
+               JOIN CONTAINS c2 ON c2.ContainerID = t2.ContainerID
+               WHERE u2.SessionOwnerUserID = s.UserID AND u2.SessionNumber = s.SessionNumber
+                 AND u2.TemplateNumber <> ?
+             )
+           LIMIT 1`,
+          [req.userId, number, number]
+        );
+        if (completed.length) {
+          await conn.rollback();
+          return res.status(409).json({ error: 'Cannot remove all workouts from a template used by a completed session.' });
+        }
+      }
       container = rows[0].ContainerID;
       await conn.execute('UPDATE WORKOUT_TEMPLATE SET Name = ? WHERE UserID = ? AND TemplateNumber = ?', [name.trim(), req.userId, number]);
       await conn.execute('DELETE FROM CONTAINS WHERE ContainerID = ?', [container]);

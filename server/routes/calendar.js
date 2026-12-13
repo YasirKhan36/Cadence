@@ -69,14 +69,24 @@ async function savePlan(connection, userId, sessionId, containerId, { workoutIds
   }
 }
 
+function isValidDate(raw) {
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const [y, m, d] = raw.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === m && dt.getUTCDate() === d;
+}
+
 async function saveSession(req, res) {
   const userId = req.userId;
   const { date, name, color, startTime = null, endTime = null, periodNumber } = req.body ?? {};
-  if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 120 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof color !== 'string' || !color || color.length > 32) {
+  if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 120 || !isValidDate(date) || typeof color !== 'string' || !color || color.length > 32) {
     return res.status(400).json({ error: 'Enter a session name, date, and color.' });
   }
-  const period = periodNumber || null;
-  const fields = [date, name, startTime, endTime, period ? userId : null, period];
+  const period = periodNumber ? Number(periodNumber) : null;
+  if (period !== null && (!Number.isSafeInteger(period) || period < 1)) {
+    return res.status(400).json({ error: 'Invalid training period.' });
+  }
+  const fields = [date, name.trim(), startTime, endTime, period ? userId : null, period];
   const editing = req.params.sessionNumber !== undefined;
   let sessionId = Number(req.params.sessionNumber);
   let containerId;
@@ -84,6 +94,15 @@ async function saveSession(req, res) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    if (period !== null) {
+      const [pRows] = await connection.execute(
+        'SELECT StartDate, EndDate FROM TRAINING_PERIOD WHERE UserID = ? AND PeriodNumber = ? FOR SHARE',
+        [userId, period]
+      );
+      if (!pRows.length || date < pRows[0].StartDate || date > pRows[0].EndDate) {
+        throw Object.assign(new Error('Session date must fall within its training period.'), { status: 400 });
+      }
+    }
     if (editing) {
       const [rows] = await connection.execute(
         'SELECT ContainerID, Is_Completed FROM WORKOUT_SESSION WHERE UserID = ? AND SessionNumber = ? FOR UPDATE', [userId, sessionId]);
@@ -145,16 +164,44 @@ router.get('/session/:sessionNumber', requireUser, async (req, res) => {
   res.json({ ...session, workoutIds: (workouts ?? []).sort(byPosition).map(w => w.id), templates: (templates ?? []).sort(byPosition) });
 });
 
-// Update session date
+// Update session date (used by calendar drag-and-drop)
 router.put('/session/:sessionNumber/setDate', requireUser, async (req, res) => {
-  const result = await pool.execute(
-    `UPDATE \`WORKOUT_SESSION\`
-    SET \`Date\` = ?
-    WHERE \`UserID\` = ?
-      AND \`SessionNumber\` = ?`,
-    [req.body.date, req.userId, Number(req.params.sessionNumber)]
-  );
-  res.json(result);
+  const sessionNumber = Number(req.params.sessionNumber);
+  const date = req.body?.date;
+  if (!Number.isSafeInteger(sessionNumber) || sessionNumber < 1 || !isValidDate(date)) {
+    return res.status(400).json({ error: 'Enter a valid session and date.' });
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute(
+      `SELECT s.SessionNumber, p.StartDate, p.EndDate
+       FROM WORKOUT_SESSION s
+       LEFT JOIN TRAINING_PERIOD p
+         ON p.UserID = s.PeriodOwnerUserID AND p.PeriodNumber = s.PeriodNumber
+       WHERE s.UserID = ? AND s.SessionNumber = ? FOR UPDATE`,
+      [req.userId, sessionNumber]
+    );
+    if (!rows.length) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Session not found.' });
+    }
+    if (rows[0].StartDate && (date < rows[0].StartDate || date > rows[0].EndDate)) {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Session date must fall within its training period.' });
+    }
+    await conn.execute(
+      'UPDATE WORKOUT_SESSION SET Date = ? WHERE UserID = ? AND SessionNumber = ?',
+      [date, req.userId, sessionNumber]
+    );
+    await conn.commit();
+    res.json({ ok: true, date });
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 });
 
 router.delete('/session/:sessionNumber', requireUser, async (req, res) => {
@@ -198,7 +245,7 @@ async function withPeriodTransaction(req, res, writePeriod) {
   const userId = req.userId;
   const { name, startDate, endDate, color, parentNumber = null } = req.body ?? {};
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 120 || !color ||
-      !/^\d{4}-\d\d-\d\d$/.test(startDate) || !/^\d{4}-\d\d-\d\d$/.test(endDate) || startDate > endDate) {
+      !isValidDate(startDate) || !isValidDate(endDate) || startDate > endDate) {
     return res.status(400).json({ error: 'Enter a name and valid period dates.' });
   }
   const id = Number(req.params.periodNumber);
@@ -218,6 +265,16 @@ async function withPeriodTransaction(req, res, writePeriod) {
     if (periods.some(p => p.ParentPeriodNumber === id && (p.StartDate < startDate || p.EndDate > endDate))) {
       throw periodError('These dates must include all child periods.');
     }
+    if (req.params.periodNumber !== undefined) {
+      const [outside] = await conn.execute(
+        `SELECT SessionNumber FROM WORKOUT_SESSION
+         WHERE PeriodOwnerUserID = ? AND PeriodNumber = ? AND (Date < ? OR Date > ?) LIMIT 1`,
+        [userId, id, startDate, endDate]
+      );
+      if (outside.length) {
+        throw periodError('These dates must include all scheduled sessions in this period.');
+      }
+    }
     const response = await writePeriod(conn, { name: name.trim(), startDate, endDate, color, parentNumber,
       parentOwnerId: parentNumber === null ? null : userId, userId, id });
     await conn.commit();
@@ -225,6 +282,9 @@ async function withPeriodTransaction(req, res, writePeriod) {
   } catch (err) {
     await conn.rollback();
     if (err.status) return res.status(err.status).json({ error: err.message });
+    if (['ER_CHECK_CONSTRAINT_VIOLATED', 'ER_TRUNCATED_WRONG_VALUE'].includes(err.code)) {
+      return res.status(400).json({ error: 'Check the period name and dates.' });
+    }
     throw err;
   } finally {
     conn.release();
