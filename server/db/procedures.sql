@@ -276,7 +276,6 @@ CREATE PROCEDURE sp_complete_session(
 )
 BEGIN
   DECLARE v_container_id INT;
-  DECLARE v_uses_count INT DEFAULT 0;
   DECLARE v_workout_count INT DEFAULT 0;
   DECLARE v_missing_sets INT DEFAULT 0;
 
@@ -298,47 +297,21 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Session not found';
   END IF;
 
-  SELECT COUNT(*) INTO v_uses_count
-  FROM `USES`
-  WHERE `SessionOwnerUserID` = p_user_id
-    AND `SessionNumber` = p_session_number;
-
-  -- Check effective workouts from linked templates or from the session container.
-  IF v_uses_count > 0 THEN
-    SELECT COUNT(*) INTO v_workout_count
-    FROM `USES` AS u
-    JOIN `WORKOUT_TEMPLATE` AS t
-      ON t.`UserID` = u.`TemplateOwnerUserID`
-     AND t.`TemplateNumber` = u.`TemplateNumber`
-    JOIN `CONTAINS` AS c ON c.`ContainerID` = t.`ContainerID`
-    WHERE u.`SessionOwnerUserID` = p_user_id
-      AND u.`SessionNumber` = p_session_number;
-
-    SELECT COUNT(*) INTO v_missing_sets
-    FROM `USES` AS u
-    JOIN `WORKOUT_TEMPLATE` AS t
-      ON t.`UserID` = u.`TemplateOwnerUserID`
-     AND t.`TemplateNumber` = u.`TemplateNumber`
-    JOIN `CONTAINS` AS c ON c.`ContainerID` = t.`ContainerID`
-    JOIN `STRENGTH_WORKOUT` AS sw ON sw.`WorkoutID` = c.`WorkoutID`
-    WHERE u.`SessionOwnerUserID` = p_user_id
-      AND u.`SessionNumber` = p_session_number
-      AND NOT EXISTS (
-        SELECT 1 FROM `PLANNED_SET` AS ps WHERE ps.`WorkoutID` = sw.`WorkoutID`
-      );
-  ELSE
-    SELECT COUNT(*) INTO v_workout_count
-    FROM `CONTAINS`
-    WHERE `ContainerID` = v_container_id;
-
-    SELECT COUNT(*) INTO v_missing_sets
-    FROM `CONTAINS` AS c
-    JOIN `STRENGTH_WORKOUT` AS sw ON sw.`WorkoutID` = c.`WorkoutID`
-    WHERE c.`ContainerID` = v_container_id
-      AND NOT EXISTS (
-        SELECT 1 FROM `PLANNED_SET` AS ps WHERE ps.`WorkoutID` = sw.`WorkoutID`
-      );
-  END IF;
+  -- Validate the same direct and template workouts displayed on Home.
+  WITH plan_containers AS (
+    SELECT v_container_id AS ContainerID
+    UNION ALL
+    SELECT t.ContainerID FROM USES u
+    JOIN WORKOUT_TEMPLATE t ON t.UserID = u.TemplateOwnerUserID AND t.TemplateNumber = u.TemplateNumber
+    WHERE u.SessionOwnerUserID = p_user_id AND u.SessionNumber = p_session_number
+  )
+  SELECT COUNT(*), COUNT(CASE WHEN sw.WorkoutID IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM PLANNED_SET ps WHERE ps.WorkoutID = c.WorkoutID
+  ) THEN 1 END)
+  INTO v_workout_count, v_missing_sets
+  FROM plan_containers pc
+  JOIN CONTAINS c ON c.ContainerID = pc.ContainerID
+  LEFT JOIN STRENGTH_WORKOUT sw ON sw.WorkoutID = c.WorkoutID;
 
   IF v_workout_count = 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cannot complete an empty workout session';

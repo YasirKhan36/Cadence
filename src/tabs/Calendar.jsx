@@ -4,8 +4,9 @@ import { Calendar} from "@super-calendar/dom"
 import Button from 'react-bootstrap/Button'
 import Form from 'react-bootstrap/Form';
 import Modal from 'react-bootstrap/Modal'
-import { Col, ModalBody, Row } from 'react-bootstrap'
-import { resume } from 'react-dom/server';
+import { Col, Row } from 'react-bootstrap'
+import SessionEditor from '../components/SessionEditor.jsx'
+import { apiRequest } from '../api.js'
 
 export default function CalendarPage() 
 {
@@ -17,34 +18,38 @@ export default function CalendarPage()
   const [showSessionEditor, setShowSessionEditor] = useState(false)
   const [showPeriodEditor, setShowPeriodEditor] = useState(false)
 
+  const [calendarError, setCalendarError] = useState('')
+  const requestNumber = React.useRef(0)
+
   // Called at start and when updates are made using the calendar
   const refreshEvents = useCallback(async () => 
   {
-    //console.log("Refreshed");
+    const request = ++requestNumber.current
+    const start = new Date(date.getFullYear(), date.getMonth(), 1 - 7)
+    const end = new Date(date.getFullYear(), date.getMonth() + 1, 8)
+    const from = start.toLocaleDateString('en-CA')
+    const to = end.toLocaleDateString('en-CA')
 
-    let start = new Date();
-    let end = new Date();
-
-    start.setDate(date.getDate() - 32);
-    end.setDate(date.getDate() + 32);
-
-    const from = start.toISOString().split('T')[0];
-    const to = end.toISOString().split('T')[0];
-
-    // Fetch both datasets simultaneously
-    const [sessionsResponse, periodsResponse] = await Promise.all([
-      fetch(`/api/sessions?from=${from}&to=${to}`),
-      fetch(`/api/periods?from=${from}&to=${to}`)
-    ]);
-
-    const sessions = sessionsResponse.ok ? await sessionsResponse.json() : [];
-    const periods = periodsResponse.ok ? await periodsResponse.json() : [];
+    // Include the adjacent days shown in the month grid.
+    const [sessionResult, periodResult] = await Promise.all([
+      apiRequest(`/api/sessions?from=${from}&to=${to}`),
+      apiRequest(`/api/periods?from=${from}&to=${to}`)
+    ])
+    if (request !== requestNumber.current) return
+    if (!sessionResult.ok || !periodResult.ok) {
+      setCalendarError(sessionResult.error || periodResult.error)
+      return
+    }
+    setCalendarError('')
+    const sessions = sessionResult.data
+    const periods = periodResult.data
 
     const formattedSessions = sessions.map(row => ({
-      id: row.SessionNumber,
+      id: `session-${row.SessionNumber}`,
+      number: row.SessionNumber,
       title: row.Name,
-      start: new Date(`${row.Date}T${row.Start_Time}`),
-      end: new Date(`${row.Date}T${row.End_Time}`),
+      start: new Date(`${row.Date}T${row.Start_Time ?? '00:00:00'}`),
+      end: new Date(`${row.Date}T${row.End_Time ?? '23:59:00'}`),
       color: row.Calendar_Color,
       periodNumber: row.PeriodNumber,
       isSession: true
@@ -55,7 +60,8 @@ export default function CalendarPage()
       endDate.setDate(endDate.getDate() + 1);
 
       return {
-        id: row.PeriodNumber,
+        id: `period-${row.PeriodNumber}`,
+        number: row.PeriodNumber,
         title: row.Name,
         start: new Date(`${row.StartDate}T00:00:00`),
         end: endDate,
@@ -70,68 +76,41 @@ export default function CalendarPage()
 
   useEffect(() => {
     refreshEvents()
-  }, [])
+    return () => { requestNumber.current++ }
+  }, [refreshEvents])
   
   return (
     <>
+      {calendarError && <div role="alert" className="alert alert-danger">{calendarError} <Button size="sm" onClick={refreshEvents}>Retry</Button></div>}
+      <Button className="mb-2" variant="outline-dark" onClick={() => {
+        setSelectedSession({ date: date.toLocaleDateString('en-CA') })
+        setShowSessionEditor(true)
+      }}>Schedule session</Button>
       <Calendar
       mode="month"
       date={date}
+      onChangeDate={setDate}
       events={events}
       weekStartsOn={1}
       height={520}
-      onPressEvent={(event) => {
-        if (event.id != null)
-        {
-          if (event.isSession)
-          {
-            setSelectedSession(async () => {
-              const response = await fetch(`/api/session/${event.id}`, {
-                method: "GET",
-                headers: {"Content-Type": "application/json"}
-              });
-              if (!response.ok) {
-                throw new Error(`HTTP error! Status: ${response.status}`);
-              }
-              const data = await response.json()
-              setSelectedSession({
-                id: data.SessionNumber,
-                sessionName: data.Name,
-                date: data.Date,
-                startTime: data.Start_Time,
-                endTime: data.End_Time,
-                color: data.Calendar_Color,
-                periodNumber: data.PeriodNumber,
-                isAllDay: data.Start_Time == "00:00" && data.End_Time == "23:59"
-              })
-              console.log(data.PeriodNumber)
-              setShowSessionEditor(true)
-              setShowPeriodEditor(false)
-            })
-          }
-          else
-          {
-            setSelectedPeriod(async () => {
-              const response = await fetch(`/api/period/${event.id}`, {
-                method: "GET",
-                headers: {"Content-Type": "application/json"}
-              });
-              if (!response.ok) {
-                throw new Error(`HTTP error! Status: ${response.status}`);
-              }
-              const data = await response.json()
-              setSelectedPeriod({
-                id: data.PeriodNumber,
-                name: data.Name,
-                startDate: data.StartDate,
-                endDate: data.EndDate,
-                color: data.Calendar_Color,
-                parentNumber: data.ParentPeriodNumber
-              })
-              setShowPeriodEditor(true)
-              setShowSessionEditor(false)
-            })
-          }
+      onPressEvent={async event => {
+        const result = await apiRequest(`/api/${event.isSession ? 'session' : 'period'}/${event.number}`)
+        if (!result.ok) { setCalendarError(result.error); return }
+        const data = result.data
+        if (event.isSession) {
+          setSelectedSession({
+            id: data.SessionNumber, sessionName: data.Name, date: data.Date, color: data.Calendar_Color,
+            startTime: data.Start_Time, endTime: data.End_Time, periodNumber: data.PeriodNumber,
+            isAllDay: data.Start_Time == null || (data.Start_Time === '00:00:00' && data.End_Time === '23:59:00'),
+            completed: Boolean(data.Is_Completed), workoutIds: data.workoutIds, templates: data.templates
+          })
+          setShowSessionEditor(true)
+          setShowPeriodEditor(false)
+        } else {
+          setSelectedPeriod({ id: data.PeriodNumber, name: data.Name, startDate: data.StartDate, endDate: data.EndDate,
+            color: data.Calendar_Color, parentNumber: data.ParentPeriodNumber })
+          setShowPeriodEditor(true)
+          setShowSessionEditor(false)
         }
       }}
       onCreateEvent={(start, end) => {
@@ -144,8 +123,8 @@ export default function CalendarPage()
         setSelectedSession({sessionId: null, date: day.toLocaleDateString('en-CA')})
         setShowSessionEditor(true)
       }}
-      onDragEvent={async (event, start, end) => {
-        console.log(end)
+      onDragEvent={async (event, start) => {
+        const movedDate = start.toLocaleDateString('en-CA')
         if (event.id != null && event.isSession)
         {
           // Check if new date is outside the training period
@@ -160,19 +139,16 @@ export default function CalendarPage()
               throw new Error(`HTTP error! Status: ${response.status}`);
             }
             const data = await response.json()
-            const startDate = new Date(`${data.StartDate}T00:00:00`)
-            const endDate = new Date(`${data.EndDate}T00:00:00`)
-            console.log(endDate)
-            if (startDate > end || endDate < end)
+            if (movedDate < data.StartDate || movedDate > data.EndDate)
             {
               return
             }
           }
 
-          const response = await fetch(`/api/session/${event.id}/setDate`, {
+          const response = await fetch(`/api/session/${event.number}/setDate`, {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({date: end.toLocaleDateString('en-CA')})
+            body: JSON.stringify({date: movedDate})
           });
 
           if (!response.ok) {
@@ -184,199 +160,19 @@ export default function CalendarPage()
       }}
       
       />
-      <ModalSessionEditor isOpen={showSessionEditor} onClose={() => {setShowSessionEditor(false)}} sessionData={selectedSession}/>
+      {showSessionEditor && <SessionEditor sessionData={selectedSession} onClose={() => setShowSessionEditor(false)}
+        onSaved={savedDate => {
+          setShowSessionEditor(false)
+          if (savedDate && savedDate.slice(0, 7) !== date.toLocaleDateString('en-CA').slice(0, 7)) {
+            setDate(new Date(savedDate + 'T12:00:00'))
+          } else {
+            refreshEvents()
+          }
+        }} />}
       <ModalPeriodEditor isOpen={showPeriodEditor} onClose={() => {setShowPeriodEditor(false)}} periodData={selectedPeriod}/>
     </>
 
   );
-
-  function ModalSessionEditor({isOpen, onClose, sessionData})
-  {
-    if(!isOpen) return null
-
-    const [id, setId] = useState(sessionData.id)
-    const [name, setName] = useState(sessionData.sessionName ?? "")
-    const [allDay, setAllDay] = useState(sessionData.isAllDay ?? false)
-    const [date, setDate] = useState(sessionData.date ?? "")
-    const [startTime, setStartTime] = useState(sessionData.startTime ?? "00:00")
-    const [endTime, setEndTime] = useState(sessionData.endTime ?? "00:00")
-    const [color, setColor] = useState(sessionData.color ?? "#2900be")
-    const [error, setError] = useState("")
-    const [periods, setPeriods] = useState([])
-    const [selectedPeriod, setSelectedPeriod] = useState(sessionData.periodNumber ?? "")
-
-    useEffect(() => {
-      let isMounted = true
-
-      async function loadData() {
-        try {
-          const response = await fetch(`/api/periods/${date}`, {
-            method: "GET",
-            headers: {"Content-Type": "application/json"},
-          });
-          if (!response.ok) {
-            throw new Error(`HTTP error! Status: ${response.status}`);
-          }
-          const data = await response.json()
-          if (isMounted) 
-            setPeriods(data)
-        } catch (error) {
-          if (isMounted) 
-            setError(error.message)
-        }
-      }
-
-      loadData()
-      return () => { isMounted = false; }
-    }, [date])
-
-    const handleSave = async (event) => {
-      event.preventDefault()
-
-      const [startHours, startMinutes] = startTime.split(':').map(Number);
-      const [endHours, endMinutes] = endTime.split(':').map(Number);
-      // Validate name
-      if(name == "")
-      {
-        setError("Please choose a valid name")
-        return
-      }
-      // Validate date and time
-      else if (!allDay && ((startTime == null || endTime == null) || (startHours > endHours || ((startHours == endHours) && startMinutes >= endMinutes))))
-      {
-        setError("Please choose a valid date and time range")
-        return
-      }
-
-      let start = startTime
-      let end = endTime
-      if(allDay)
-      {
-        start = "00:00"
-        end = "23:59"
-      }
-      // Create the new session or update existing session
-      if (id == null)
-      {
-        const response = await fetch(`/api/session`, {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name: name, date: date, startTime: start, endTime: end, color: color, periodNumber: selectedPeriod ?? null})
-          });
-
-        if (!response.ok) {
-          setError(`Error creating session! Status: ${response.status}`)
-          return
-        }
-      }
-      else
-      {
-        const response = await fetch(`/api/session/${id}`, {
-            method: "PUT",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({name: name, date: date, startTime: start, endTime: end, color: color, periodNumber: selectedPeriod ?? null})
-          });
-
-        if (!response.ok) {
-          setError(`Error updating session! Status: ${response.status}`)
-          return
-        }
-      }
-      onClose()
-      refreshEvents()
-    }
-
-    const deleteSession = async () => {
-      const response = await fetch(`/api/session/${id}`, {
-        method: "DELETE",
-        headers: {"Content-Type": "application/json"},
-        });
-
-      if (!response.ok) {
-        setError(`Error updating session! Status: ${response.status}`)
-        return
-      }
-      onClose()
-      refreshEvents()
-    }
-    
-    return (
-      <Modal centered show={isOpen} onHide={onClose} aria-labelledby="session-name" contentClassName="session-modal">
-        <Modal.Header closeButton className="border-0 pb-0">
-          <div>
-            <Modal.Title id="session-name" className="fw-bold">Edit session</Modal.Title>
-            <div className="text-muted small mt-1">Manage your workout session details</div>
-          </div>
-        </Modal.Header>
-
-        <Modal.Body className="pt-4">
-          <Form onSubmit={handleSave}>
-            <Form.Group className="mb-4">
-              <Form.Label className="fw-semibold">Session name</Form.Label>
-              <Form.Control className="custom-input" placeholder="Session name" name="sessionName" id="sessionName" value={name} onChange={(e) => setName(e.target.value)} required />
-            </Form.Group>
-
-            <Form.Group className="mb-4">
-              <Form.Label className="fw-semibold">Session date</Form.Label>
-              <Form.Control className="custom-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-            </Form.Group>
-
-            <div className="mb-4">
-              <div className="d-flex justify-content-between align-items-center mb-3">
-                <Form.Label className="fw-semibold mb-0">Session time</Form.Label>
-                <Form.Check type="switch" id="allDay" name="allDay" label="All day" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
-              </div>
-
-              <Row>
-                <Col xs={6}>
-                  <Form.Label className="text-muted small">Start time</Form.Label>
-                  <Form.Control className="custom-input" disabled={allDay} type="time" name="startTime" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-                </Col>
-                <Col xs={6}>
-                  <Form.Label className="text-muted small">End time</Form.Label>
-                  <Form.Control className="custom-input" disabled={allDay} type="time" name="endTime" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-                </Col>
-              </Row>
-              {allDay && <Form.Text className="text-muted">This session will last all day.</Form.Text>}
-            </div>
-
-            <Row className="mb-4">
-              <Col xs={6}>
-                <Form.Group>
-                  <Form.Label className="fw-semibold">Session color</Form.Label>
-                  <div className="d-flex align-items-center gap-2">
-                    <Form.Control type="color" value={color} onChange={(e) => setColor(e.target.value)} className="color-picker" required />
-                  </div>
-                </Form.Group>
-              </Col>
-
-              <Col xs={6}>
-                <Form.Group>
-                  <Form.Label className="fw-semibold">Training period</Form.Label>
-                  <Form.Select className="custom-input" value={selectedPeriod} onChange={(e) => setSelectedPeriod(e.target.value)}>
-                    <option value="">None</option>
-                    {periods.map((period) => (
-                      <option key={period.PeriodNumber} value={period.PeriodNumber}>
-                        {period.Name}
-                      </option>
-                    ))}
-                  </Form.Select>
-                </Form.Group>
-              </Col>
-            </Row>
-
-            {error && <div className="alert alert-danger py-2 small mb-3">{error}</div>}
-
-            <Modal.Footer className="border-0 px-0 pb-0">
-              <Button variant="outline-danger" onClick={deleteSession} className="me-auto">Delete</Button>
-              <Button variant="light" onClick={onClose}>Cancel</Button>
-              <Button variant="dark" type="submit" className="px-4">Save changes</Button>
-            </Modal.Footer>
-          </Form>
-        </Modal.Body>
-      </Modal>
-    )
-  }
 
   function ModalPeriodEditor({isOpen, onClose, periodData})
   {

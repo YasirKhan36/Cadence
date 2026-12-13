@@ -10,7 +10,7 @@ router.get('/sessions', requireUser, async (req, res) => {
   const [rows] = await pool.execute(
     `SELECT
          s.\`SessionNumber\`,
-         w.\`WorkoutID\`,
+         (SELECT c.WorkoutID FROM CONTAINS c WHERE c.ContainerID = s.ContainerID ORDER BY c.WorkoutOrder LIMIT 1) AS WorkoutID,
          s.\`Name\`,
          s.\`Date\`,
          s.\`Start_Time\`,
@@ -20,8 +20,6 @@ router.get('/sessions', requireUser, async (req, res) => {
          wc.\`Calendar_Color\`
      FROM \`WORKOUT_SESSION\` AS s
      NATURAL JOIN \`WORKOUT_CONTAINER\` AS wc
-     LEFT JOIN \`CONTAINS\` AS c ON c.\`ContainerID\` = s.\`ContainerID\`
-     LEFT JOIN \`WORKOUT\` AS w ON w.\`WorkoutID\` = c.\`WorkoutID\`
      WHERE s.\`UserID\` = ?
        AND s.\`Date\` >= ?
        AND s.\`Date\` < ?
@@ -31,134 +29,120 @@ router.get('/sessions', requireUser, async (req, res) => {
   res.json(rows);
 });
 
-// Create new session
-router.post('/session', requireUser, async (req, res) => {
-  let periodNum = req.body.periodNumber
-  let ownerID = req.userId
-  if (req.body.periodNumber == null || req.body.periodNumber == "")
-  {
-    periodNum = null
-    ownerID = null
+// A session stores ordered links to saved workouts and templates. Older clients can
+// omit either list when changing session details to preserve the existing links.
+async function savePlan(connection, userId, sessionId, containerId, { workoutIds, templateNumbers }) {
+  for (const ids of [workoutIds, templateNumbers]) {
+    if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== ids.length)) {
+      throw Object.assign(new Error('Select each workout or template only once.'), { status: 400 });
+    }
   }
-  const connection = await pool.getConnection();
 
+  if (workoutIds !== undefined) {
+    if (workoutIds.length) {
+      const [owned] = await connection.query('SELECT WorkoutID FROM WORKOUT WHERE UserID = ? AND WorkoutID IN (?) FOR SHARE', [userId, workoutIds]);
+      if (owned.length !== workoutIds.length) throw Object.assign(new Error('A selected workout is unavailable.'), { status: 400 });
+    }
+    await connection.execute('DELETE FROM CONTAINS WHERE ContainerID = ?', [containerId]);
+    if (workoutIds.length) {
+      await connection.query('INSERT INTO CONTAINS (ContainerID, WorkoutID, WorkoutOrder) VALUES ?',
+        [workoutIds.map((id, index) => [containerId, id, index + 1])]);
+    }
+  }
+
+  if (templateNumbers !== undefined) {
+    if (templateNumbers.length) {
+      // Archived templates stay usable in sessions that already reference them.
+      const [allowed] = await connection.query(
+        `SELECT t.TemplateNumber FROM WORKOUT_TEMPLATE t
+         WHERE t.UserID = ? AND t.TemplateNumber IN (?) AND (t.ArchivedAt IS NULL OR EXISTS (
+           SELECT 1 FROM USES u WHERE u.SessionOwnerUserID = t.UserID AND u.SessionNumber = ?
+           AND u.TemplateOwnerUserID = t.UserID AND u.TemplateNumber = t.TemplateNumber
+         )) FOR SHARE`, [userId, templateNumbers, sessionId]);
+      if (allowed.length !== templateNumbers.length) throw Object.assign(new Error('A selected template is unavailable.'), { status: 400 });
+    }
+    await connection.execute('DELETE FROM USES WHERE SessionOwnerUserID = ? AND SessionNumber = ?', [userId, sessionId]);
+    if (templateNumbers.length) {
+      await connection.query('INSERT INTO USES (SessionOwnerUserID, SessionNumber, TemplateOwnerUserID, TemplateNumber, TemplateOrder) VALUES ?',
+        [templateNumbers.map((number, index) => [userId, sessionId, userId, number, index + 1])]);
+    }
+  }
+}
+
+async function saveSession(req, res) {
+  const userId = req.userId;
+  const { date, name, color, startTime = null, endTime = null, periodNumber } = req.body ?? {};
+  if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 120 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || typeof color !== 'string' || !color || color.length > 32) {
+    return res.status(400).json({ error: 'Enter a session name, date, and color.' });
+  }
+  const period = periodNumber || null;
+  const fields = [date, name, startTime, endTime, period ? userId : null, period];
+  const editing = req.params.sessionNumber !== undefined;
+  let sessionId = Number(req.params.sessionNumber);
+  let containerId;
+  let response;
+  const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-
-    // Insert workout container
-    const [containerResult] = await connection.execute(
-      `INSERT INTO \`WORKOUT_CONTAINER\` (\`Calendar_Color\`)
-      VALUES (?)`,
-      [req.body.color]
-    );
-
-    const containerId = containerResult.insertId;
-
-    // Insert workout session
-    const [sessionResult] = await connection.execute(
-      `INSERT INTO \`WORKOUT_SESSION\`
-      (\`UserID\`, \`SessionNumber\`, \`ContainerID\`, \`Date\`, \`Name\`,
-        \`Start_Time\`, \`End_Time\`, \`Is_Completed\`,
-        \`PeriodOwnerUserID\`, \`PeriodNumber\`)
-      SELECT ?, COALESCE(MAX(\`SessionNumber\`), 0) + 1,
-              ?, ?, ?, ?, ?, FALSE, ?, ?
-      FROM \`WORKOUT_SESSION\`
-      WHERE \`UserID\` = ?`,
-      [req.userId, containerId, req.body.date, req.body.name, req.body.startTime, req.body.endTime, ownerID, periodNum, req.userId]
-    );
-
+    if (editing) {
+      const [rows] = await connection.execute(
+        'SELECT ContainerID, Is_Completed FROM WORKOUT_SESSION WHERE UserID = ? AND SessionNumber = ? FOR UPDATE', [userId, sessionId]);
+      if (!rows.length) throw Object.assign(new Error('Session not found.'), { status: 404 });
+      if (rows[0].Is_Completed && (req.body.workoutIds !== undefined || req.body.templateNumbers !== undefined)) {
+        throw Object.assign(new Error('The plan for a completed session is read-only.'), { status: 409 });
+      }
+      containerId = rows[0].ContainerID;
+      const [session] = await connection.execute(
+        `UPDATE WORKOUT_SESSION SET Date = ?, Name = ?, Start_Time = ?, End_Time = ?, PeriodOwnerUserID = ?, PeriodNumber = ?
+         WHERE UserID = ? AND SessionNumber = ?`, [...fields, userId, sessionId]);
+      const [container] = await connection.execute('UPDATE WORKOUT_CONTAINER SET Calendar_Color = ? WHERE ContainerID = ?', [color, containerId]);
+      response = { message: 'Session updated successfully', sessionUpdated: session.affectedRows, containerUpdated: container.affectedRows };
+    } else {
+      // Serialize session numbering for each user before allocating a container.
+      await connection.execute('SELECT UserID FROM USER WHERE UserID = ? FOR UPDATE', [userId]);
+      const [[next]] = await connection.execute('SELECT COALESCE(MAX(SessionNumber), 0) + 1 AS id FROM WORKOUT_SESSION WHERE UserID = ?', [userId]);
+      sessionId = next.id;
+      const [container] = await connection.execute('INSERT INTO WORKOUT_CONTAINER (Calendar_Color) VALUES (?)', [color]);
+      containerId = container.insertId;
+      await connection.execute(
+        `INSERT INTO WORKOUT_SESSION (UserID, SessionNumber, ContainerID, Date, Name, Start_Time, End_Time, PeriodOwnerUserID, PeriodNumber, Is_Completed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)`, [userId, sessionId, containerId, ...fields]);
+      response = { containerId, sessionId };
+    }
+    await savePlan(connection, userId, sessionId, containerId, req.body);
     await connection.commit();
-
-    res.json({
-      containerId,
-      sessionId: sessionResult.insertId
-    });
-
+    res.json(response);
   } catch (error) {
     await connection.rollback();
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    if (['ER_CHECK_CONSTRAINT_VIOLATED', 'ER_TRUNCATED_WRONG_VALUE', 'ER_NO_REFERENCED_ROW_2'].includes(error.code)) {
+      return res.status(400).json({ error: 'Check the session date, times, and training period.' });
+    }
     throw error;
   } finally {
     connection.release();
   }
+}
 
-});
+router.post('/session', requireUser, saveSession);
+router.put('/session/:sessionNumber', requireUser, saveSession);
 
-// Finds a session by SessionNumber
+// Return both ordered selections with the session, including previously linked archived templates.
 router.get('/session/:sessionNumber', requireUser, async (req, res) => {
   const [rows] = await pool.execute(
-    `SELECT
-         s.\`SessionNumber\`,
-         s.\`Name\`,
-         s.\`Date\`,
-         s.\`Start_Time\`,
-         s.\`End_Time\`,
-         s.\`Is_Completed\`,
-         s.\`PeriodNumber\`,
-         wc.\`Calendar_Color\`
-     FROM \`WORKOUT_SESSION\` AS s
-     NATURAL JOIN \`WORKOUT_CONTAINER\` AS wc
-     WHERE s.\`UserID\` = ?
-       AND s.\`SessionNumber\` = ?`,
-    [req.userId, Number(req.params.sessionNumber)]
-  );
-  res.json(rows[0]);
-});
-
-// Update training session
-router.put('/session/:sessionNumber', requireUser, async (req, res) => {
-  let periodNum = req.body.periodNumber
-  let ownerID = req.userId
-  if (req.body.periodNumber == null || req.body.periodNumber == "")
-  {
-    periodNum = null
-    ownerID = null
-  }
-  const connection = await pool.getConnection();
-
-    try {
-      await connection.beginTransaction();
-
-      const result = await connection.execute(
-        `UPDATE \`WORKOUT_SESSION\`
-        SET \`Date\` = ?,
-          \`Name\` = ?,
-          \`Start_Time\` = ?,
-          \`End_Time\` = ?, 
-          \`PeriodNumber\` = ?,
-          \`PeriodOwnerUserID\` = ?
-        WHERE \`UserID\` = ?
-          AND \`SessionNumber\` = ?`,
-        [req.body.date, req.body.name, req.body.startTime, req.body.endTime, periodNum, ownerID, req.userId, Number(req.params.sessionNumber)]
-      );
-
-      const result2 = await connection.execute(
-        `UPDATE \`WORKOUT_CONTAINER\` AS wc
-        JOIN \`WORKOUT_SESSION\` AS ws
-          ON wc.\`ContainerID\` = ws.\`ContainerID\`
-        SET wc.\`Calendar_Color\` = ?
-        WHERE ws.\`UserID\` = ?
-          AND ws.\`SessionNumber\` = ?`,
-        [req.body.color, req.userId, Number(req.params.sessionNumber)]
-      );
-
-      await connection.commit();
-
-      res.status(200).json({
-      message: "Session updated successfully",
-      sessionUpdated: result[0].affectedRows,
-      containerUpdated: result2[0].affectedRows
-      });
-
-    } catch (error) {
-      await connection.rollback();
-      res.status(500).json({
-        message: "Failed to update session",
-        error: error.message
-      });
-    } finally {
-      connection.release();
-    }
-
+    `SELECT s.SessionNumber, s.Name, s.Date, s.Start_Time, s.End_Time, s.Is_Completed,
+            s.PeriodNumber, wc.Calendar_Color,
+            (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', c.WorkoutID, 'position', c.WorkoutOrder))
+             FROM CONTAINS c WHERE c.ContainerID = s.ContainerID) AS workouts,
+            (SELECT JSON_ARRAYAGG(JSON_OBJECT('id', t.TemplateNumber, 'name', t.Name, 'position', u.TemplateOrder))
+             FROM USES u JOIN WORKOUT_TEMPLATE t ON t.UserID = u.TemplateOwnerUserID AND t.TemplateNumber = u.TemplateNumber
+             WHERE u.SessionOwnerUserID = s.UserID AND u.SessionNumber = s.SessionNumber) AS templates
+     FROM WORKOUT_SESSION s JOIN WORKOUT_CONTAINER wc ON wc.ContainerID = s.ContainerID
+     WHERE s.UserID = ? AND s.SessionNumber = ?`, [req.userId, Number(req.params.sessionNumber)]);
+  if (!rows.length) return res.status(404).json({ error: 'Session not found.' });
+  const { workouts, templates, ...session } = rows[0];
+  const byPosition = (a, b) => a.position - b.position;
+  res.json({ ...session, workoutIds: (workouts ?? []).sort(byPosition).map(w => w.id), templates: (templates ?? []).sort(byPosition) });
 });
 
 // Update session date
@@ -240,7 +224,7 @@ router.get('/periods', requireUser, async (req, res) => {
       \`ParentPeriodNumber\`,
       \`Name\`
       FROM \`TRAINING_PERIOD\`
-      WHERE \`UserID\` = ? AND \`StartDate\` >= ? AND \`EndDate\` <= ?`,
+      WHERE \`UserID\` = ? AND \`EndDate\` >= ? AND \`StartDate\` < ?`,
     [req.userId, req.query.from ?? '', req.query.to ?? '']
   );
   res.json(rows);
