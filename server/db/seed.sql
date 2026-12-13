@@ -64,9 +64,9 @@ INSERT INTO `WORKOUT_TEMPLATE` (`UserID`, `TemplateNumber`, `ContainerID`, `Name
 (2, 1, 2, 'Leg day', NULL);
 
 INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Name`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`) VALUES
-(1, 1, 3, '2026-12-14', 'session 3', '07:00:00', '07:40:00', TRUE, 1, 1),
-(1, 2, 4, '2026-12-18', 'session 1', '18:00:00', '19:00:00', FALSE, 1, 2),
-(2, 1, 5, '2026-12-17', 'session 2', NULL, NULL, FALSE, NULL, NULL);
+(1, 1, 3, '2026-12-14', 'Morning 5k', '07:00:00', '07:40:00', TRUE, 1, 1),
+(1, 2, 4, '2026-12-18', 'Upper Body + Squats', '18:00:00', '19:00:00', FALSE, 1, 2),
+(2, 1, 5, '2026-12-17', 'Leg Day', NULL, NULL, FALSE, NULL, NULL);
 
 -- Seed two exercises in Maya's template to test reordering.
 -- Bench starts first, followed by Easy 5k; both workouts belong to Maya (user 1).

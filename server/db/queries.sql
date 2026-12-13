@@ -332,8 +332,8 @@ WHERE `ContainerID` = 3;
 INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
 VALUES ('#22C55E');
 
-INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`)
-SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-22', '09:00:00', '10:00:00', FALSE, 1, 2
+INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Name`, `Start_Time`, `End_Time`, `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`)
+SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-22', 'Morning workout', '09:00:00', '10:00:00', FALSE, 1, 2
 FROM `WORKOUT_SESSION`
 WHERE `UserID` = 1;
 
@@ -355,8 +355,8 @@ WHERE `UserID` = 1
 INSERT INTO `WORKOUT_CONTAINER` (`Calendar_Color`)
 VALUES ('#3B82F6');
 
-INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Is_Completed`)
-SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-21', FALSE
+INSERT INTO `WORKOUT_SESSION` (`UserID`, `SessionNumber`, `ContainerID`, `Date`, `Name`, `Is_Completed`)
+SELECT 1, COALESCE(MAX(`SessionNumber`), 0) + 1, LAST_INSERT_ID(), '2026-11-21', 'Upper body', FALSE
 FROM `WORKOUT_SESSION`
 WHERE `UserID` = 1;
 

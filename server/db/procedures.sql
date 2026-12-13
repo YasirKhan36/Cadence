@@ -70,6 +70,7 @@ END //
 -- 4.3: Create an empty workout session together with its own container.
 CREATE PROCEDURE sp_create_session(
   IN p_user_id INT,
+  IN p_name VARCHAR(120),
   IN p_date DATE,
   IN p_start_time TIME,
   IN p_end_time TIME,
@@ -89,6 +90,9 @@ BEGIN
     RESIGNAL;
   END;
 
+  IF p_name IS NULL OR TRIM(p_name) = '' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Session name is required';
+  END IF;
   IF p_date IS NULL THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Session date is required';
   END IF;
@@ -136,11 +140,11 @@ BEGIN
   WHERE `UserID` = p_user_id;
 
   INSERT INTO `WORKOUT_SESSION` (
-    `UserID`, `SessionNumber`, `ContainerID`, `Date`, `Start_Time`, `End_Time`,
+    `UserID`, `SessionNumber`, `ContainerID`, `Date`, `Name`, `Start_Time`, `End_Time`,
     `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`
   )
   VALUES (
-    p_user_id, v_session_num, v_container_id, p_date, p_start_time, p_end_time,
+    p_user_id, v_session_num, v_container_id, p_date, TRIM(p_name), p_start_time, p_end_time,
     FALSE, IF(p_period_number IS NULL, NULL, p_user_id), p_period_number
   );
 
@@ -150,6 +154,7 @@ BEGIN
     p_user_id AS `UserID`,
     v_session_num AS `SessionNumber`,
     v_container_id AS `ContainerID`,
+    TRIM(p_name) AS `Name`,
     p_date AS `Date`,
     p_start_time AS `Start_Time`,
     p_end_time AS `End_Time`,
@@ -169,6 +174,7 @@ CREATE PROCEDURE sp_create_session_from_template(
 )
 BEGIN
   DECLARE v_user_exists INT DEFAULT 0;
+  DECLARE v_template_name VARCHAR(120);
   DECLARE v_template_color VARCHAR(32);
   DECLARE v_template_archived DATETIME;
   DECLARE v_template_found INT DEFAULT 0;
@@ -204,8 +210,8 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'User not found';
   END IF;
 
-  SELECT COUNT(*), MAX(wc.`Calendar_Color`), MAX(t.`ArchivedAt`)
-  INTO v_template_found, v_template_color, v_template_archived
+  SELECT COUNT(*), MAX(t.`Name`), MAX(wc.`Calendar_Color`), MAX(t.`ArchivedAt`)
+  INTO v_template_found, v_template_name, v_template_color, v_template_archived
   FROM `WORKOUT_TEMPLATE` AS t
   JOIN `WORKOUT_CONTAINER` AS wc ON wc.`ContainerID` = t.`ContainerID`
   WHERE t.`UserID` = p_user_id
@@ -241,11 +247,11 @@ BEGIN
   WHERE `UserID` = p_user_id;
 
   INSERT INTO `WORKOUT_SESSION` (
-    `UserID`, `SessionNumber`, `ContainerID`, `Date`, `Start_Time`, `End_Time`,
+    `UserID`, `SessionNumber`, `ContainerID`, `Date`, `Name`, `Start_Time`, `End_Time`,
     `Is_Completed`, `PeriodOwnerUserID`, `PeriodNumber`
   )
   VALUES (
-    p_user_id, v_session_num, v_container_id, p_date, p_start_time, p_end_time,
+    p_user_id, v_session_num, v_container_id, p_date, v_template_name, p_start_time, p_end_time,
     FALSE, IF(p_period_number IS NULL, NULL, p_user_id), p_period_number
   );
 
@@ -261,6 +267,7 @@ BEGIN
     v_session_num AS `SessionNumber`,
     v_container_id AS `ContainerID`,
     p_template_number AS `TemplateNumber`,
+    v_template_name AS `Name`,
     p_date AS `Date`,
     p_start_time AS `Start_Time`,
     p_end_time AS `End_Time`,
