@@ -86,6 +86,11 @@ export default function CalendarPage()
         setSelectedSession({ date: date.toLocaleDateString('en-CA') })
         setShowSessionEditor(true)
       }}>Schedule session</Button>
+      <Button className="mb-2 ms-2" variant="outline-dark" onClick={() => {
+        const day = date.toLocaleDateString('en-CA')
+        setSelectedPeriod({ startDate: day, endDate: day })
+        setShowPeriodEditor(true)
+      }}>Create period</Button>
       <Calendar
       mode="month"
       date={date}
@@ -169,22 +174,35 @@ export default function CalendarPage()
             refreshEvents()
           }
         }} />}
-      <ModalPeriodEditor isOpen={showPeriodEditor} onClose={() => {setShowPeriodEditor(false)}} periodData={selectedPeriod}/>
+      {showPeriodEditor && <ModalPeriodEditor refreshEvents={refreshEvents} onClose={() => setShowPeriodEditor(false)} periodData={selectedPeriod} />}
     </>
 
   );
 
-  function ModalPeriodEditor({isOpen, onClose, periodData})
-  {
-    if(!isOpen) return null
+}
 
-    const [id, setId] = useState(periodData.id)
+function ModalPeriodEditor({refreshEvents, onClose, periodData}) {
+
+    const id = periodData.id
     const [name, setName] = useState(periodData.name ?? "")
-    const [parentPeriod, setParentPeriod] = useState(null);
+    const [parentPeriod, setParentPeriod] = useState(periodData.parentNumber ?? null);
     const [startDate, setStartDate] = useState(periodData.startDate ?? "")
     const [endDate, setEndDate] = useState(periodData.endDate ?? "")
     const [color, setColor] = useState(periodData.color ?? "#2900be")
     const [error, setError] = useState("")
+
+    const [parents, setParents] = useState(null)
+    const [attempt, setAttempt] = useState(0)
+    const [busy, setBusy] = useState(false)
+    useEffect(() => {
+      let ignore = false
+      apiRequest(id ? `/api/period-parents?exclude=${id}` : '/api/period-parents').then(result => {
+        if (ignore) return
+        if (result.ok) setParents(result.data)
+        else setError(result.error)
+      })
+      return () => { ignore = true }
+    }, [id, attempt])
 
     const handleSave = async (event) => {
       event.preventDefault()
@@ -198,39 +216,18 @@ export default function CalendarPage()
       let start = new Date(`${startDate}T00:00`)
       let end = new Date(`${endDate}T00:00`)
       // Validate date range
-      if (start >= end)
+      if (start > end)
       {
         setError("Please choose a valid date range")
         return
       }
 
-      if (id == null)
-      {
-        const response = await fetch(`/api/period`, {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({startDate: startDate, endDate: endDate, color: color, parentNumber: parentPeriod, name: name})
-        });
-
-        if (!response.ok) {
-          setError(`Error creating training period! Status: ${response.status}`)
-          return
-        }
-      }
-      else
-      {
-        const response = await fetch(`/api/period/${id}`, {
-          method: "PUT",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({startDate: startDate, endDate: endDate, color: color, parentNumber: parentPeriod, name: name})
-        });
-
-        if (!response.ok) {
-          setError(`Error updating training period! Status: ${response.status}`)
-          return
-        }
-      }
-
+      if (busy || !parents) return
+      setBusy(true)
+      const result = await apiRequest(id ? `/api/period/${id}` : '/api/period', {
+        method: id ? 'PUT' : 'POST', body: { startDate, endDate, color, parentNumber: parentPeriod, name }
+      })
+      if (!result.ok) { setError(result.error); setBusy(false); return }
       refreshEvents()
       onClose()
     }
@@ -250,10 +247,10 @@ export default function CalendarPage()
     }
 
     return (
-      <Modal centered show={isOpen} onHide={onClose} aria-labelledby="period-name" contentClassName="period-modal">
+      <Modal centered show onHide={busy ? undefined : onClose} aria-labelledby="period-name" contentClassName="period-modal">
         <Modal.Header closeButton className="border-0 pb-0">
           <div>
-            <Modal.Title id="period-name" className="fw-bold">Edit period</Modal.Title>
+            <Modal.Title id="period-name" className="fw-bold">{id ? 'Edit period' : 'Create period'}</Modal.Title>
             <div className="text-muted small mt-1">Manage your training period details</div>
           </div>
         </Modal.Header>
@@ -281,10 +278,11 @@ export default function CalendarPage()
 
             <Form.Group className="mb-4">
               <Form.Label className="fw-semibold">Parent period</Form.Label>
-              <Form.Select className="custom-input">
+              <Form.Select aria-label="Parent period" className="custom-input" disabled={!parents} value={parentPeriod ?? ''} onChange={e => setParentPeriod(e.target.value ? Number(e.target.value) : null)}>
                 <option value="">No parent period</option>
+                {parents?.map(p => <option key={p.PeriodNumber} value={p.PeriodNumber} disabled={p.StartDate > startDate || p.EndDate < endDate}>{p.Name}</option>)}
               </Form.Select>
-              <Form.Text className="text-muted">Optionally organize this period under another period.</Form.Text>
+              <Form.Text className="text-muted">A parent period must include the full date range.</Form.Text>
             </Form.Group>
 
             <Form.Group className="mb-4">
@@ -294,17 +292,16 @@ export default function CalendarPage()
               </div>
             </Form.Group>
 
-            {error && <div className="alert alert-danger py-2 small mb-3">{error}</div>}
+            {error && <div role="alert" className="alert alert-danger py-2 small mb-3">{error} {!parents && <Button onClick={() => { setError(''); setAttempt(attempt + 1) }}>Retry</Button>}</div>}
 
             <Modal.Footer className="border-0 px-0 pb-0">
-              <Button variant="outline-danger" onClick={deletePeriod} className="me-auto">Delete</Button>
+              {id && <Button variant="outline-danger" disabled={busy} onClick={deletePeriod} className="me-auto">Delete</Button>}
               <Button variant="light" onClick={onClose}>Cancel</Button>
-              <Button variant="dark" type="submit" className="px-4">Save changes</Button>
+              <Button variant="dark" type="submit" disabled={busy || !parents} className="px-4">Save changes</Button>
             </Modal.Footer>
           </Form>
         </Modal.Body>
       </Modal>
     )
-  }
 }
 
