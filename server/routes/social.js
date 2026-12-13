@@ -29,6 +29,7 @@ router.get('/next-session', requireUser, async (req, res) => {
   const [sessions] = await pool.execute(
     `SELECT
          s.\`SessionNumber\`,
+         s.\`Name\`,
          s.\`Date\`,
          s.\`Start_Time\`,
          s.\`End_Time\`,
@@ -60,7 +61,7 @@ router.get('/next-session', requireUser, async (req, res) => {
     return res.json(null);
   }
 
-  // Resolve effective exercises: linked templates when USES rows exist, else direct CONTAINS rows.
+  // Direct workouts come first, followed by each linked template in session order.
   const [planRows] = await pool.execute(
     `WITH session_workouts AS (
          SELECT
@@ -72,11 +73,6 @@ router.get('/next-session', requireUser, async (req, res) => {
          JOIN \`CONTAINS\` AS c ON c.\`ContainerID\` = s.\`ContainerID\`
          WHERE s.\`UserID\` = ?
            AND s.\`SessionNumber\` = ?
-           AND NOT EXISTS (
-               SELECT 1 FROM \`USES\` AS u
-               WHERE u.\`SessionOwnerUserID\` = s.\`UserID\`
-                 AND u.\`SessionNumber\` = s.\`SessionNumber\`
-           )
 
          UNION ALL
 

@@ -235,7 +235,7 @@ export default function Home({ user, refreshKey, onOpenCalendar }) {
                     {nextSession.Start_Time && ` · ${formatTime(nextSession.Start_Time)} – ${formatTime(nextSession.End_Time)}`}
                   </span>
                 </div>
-                <h2 className="h4 mb-1">{nextSession.Templates || 'Workout session'}</h2>
+                <h2 className="h4 mb-1">{nextSession.Name || 'Workout session'}</h2>
               </div>
               <Button
                 variant="outline-success"
@@ -251,6 +251,7 @@ export default function Home({ user, refreshKey, onOpenCalendar }) {
                 {completeError}
               </Alert>
             )}
+            {nextSession.Templates && <p className="text-secondary mb-2">Templates: {nextSession.Templates}</p>}
             {nextSession.PeriodName && (
               <p className="text-secondary mb-2">Training block: {nextSession.PeriodName}</p>
             )}
